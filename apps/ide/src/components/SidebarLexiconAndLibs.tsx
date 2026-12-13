@@ -161,7 +161,7 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
     <>
       <div className="sidebar-header">
         <span>Línguas & Vocabulários</span>
-        <Languages size={14} color="var(--accent-cyan)" />
+        <Languages size={14} color="var(--accent)" />
       </div>
 
       <div className="sidebar-content">
@@ -300,7 +300,7 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
             const isEditing = editingConcept === term.concept;
             const meta = CONCEPT_DESCRIPTIONS[term.concept];
             return (
-              <div key={term.concept} className="panel-card">
+              <div key={term.concept} className="clean-item">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <button
                     style={{
@@ -310,7 +310,7 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
                       fontFamily: 'var(--font-mono)',
                       fontWeight: 700,
                       fontSize: 13,
-                      color: 'var(--accent-cyan)',
+                      color: 'var(--accent)',
                       cursor: 'pointer',
                     }}
                     title="Inserir exemplo no editor"
@@ -433,7 +433,7 @@ export const SidebarLibraries: React.FC<LibsProps> = ({
     <>
       <div className="sidebar-header">
         <span>Bibliotecas & Módulos</span>
-        <Package size={14} color="var(--accent-cyan)" />
+        <Package size={14} color="var(--accent)" />
       </div>
       <div className="sidebar-content">
         <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
@@ -445,7 +445,7 @@ export const SidebarLibraries: React.FC<LibsProps> = ({
           const isEnabled = activeDependencies.includes(lib.id);
           const support = lib.languageSupport[programmingLanguage];
           return (
-            <div key={lib.id} className="panel-card">
+            <div key={lib.id} className="clean-item">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <strong style={{ fontSize: 12.5 }}>{lib.name}</strong>
                 <span className="pill">v{lib.version}</span>
@@ -474,7 +474,7 @@ export const SidebarLibraries: React.FC<LibsProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>
                 {lib.functions.map((fn) => (
                   <div key={fn.name} style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    <code style={{ color: 'var(--accent-cyan)' }}>{fn.signature}</code> — {fn.description}
+                    <code style={{ color: 'var(--accent)' }}>{fn.signature}</code> — {fn.description}
                   </div>
                 ))}
               </div>

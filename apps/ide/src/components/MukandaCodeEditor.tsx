@@ -97,27 +97,27 @@ const debugLineField = StateField.define<DecorationSet>({
 });
 
 const mukandaHighlightDark = HighlightStyle.define([
-  { tag: tags.keyword, color: '#38BDF8', fontWeight: '600' },
-  { tag: tags.controlKeyword, color: '#60A5FA', fontWeight: '600' },
-  { tag: tags.typeName, color: '#2DD4BF' },
-  { tag: tags.bool, color: '#F59E0B', fontWeight: '600' },
-  { tag: tags.string, color: '#A7F3D0' },
-  { tag: tags.number, color: '#FBBF24' },
-  { tag: tags.comment, color: '#64748B', fontStyle: 'italic' },
-  { tag: tags.operator, color: '#93C5FD' },
-  { tag: tags.variableName, color: '#E2E8F0' },
+  { tag: tags.keyword, color: '#79B2FF', fontWeight: '600' },
+  { tag: tags.controlKeyword, color: '#9CC7FF', fontWeight: '600' },
+  { tag: tags.typeName, color: '#6AC4B2' },
+  { tag: tags.bool, color: '#E2AC6B', fontWeight: '600' },
+  { tag: tags.string, color: '#8CCAA5' },
+  { tag: tags.number, color: '#E2AC6B' },
+  { tag: tags.comment, color: '#6F7A8B', fontStyle: 'italic' },
+  { tag: tags.operator, color: '#A6B8D0' },
+  { tag: tags.variableName, color: '#E6EAF0' },
 ]);
 
 const mukandaHighlightLight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#0369A1', fontWeight: '600' },
+  { tag: tags.keyword, color: '#2563EB', fontWeight: '600' },
   { tag: tags.controlKeyword, color: '#1D4ED8', fontWeight: '600' },
   { tag: tags.typeName, color: '#0F766E' },
   { tag: tags.bool, color: '#B45309', fontWeight: '600' },
-  { tag: tags.string, color: '#047857' },
+  { tag: tags.string, color: '#15803D' },
   { tag: tags.number, color: '#B45309' },
-  { tag: tags.comment, color: '#64748B', fontStyle: 'italic' },
-  { tag: tags.operator, color: '#1E40AF' },
-  { tag: tags.variableName, color: '#0F172A' },
+  { tag: tags.comment, color: '#707B8C', fontStyle: 'italic' },
+  { tag: tags.operator, color: '#475569' },
+  { tag: tags.variableName, color: '#14181F' },
 ]);
 
 function createMukandaStreamLanguage(variant: NationalLanguageVariant) {
@@ -259,10 +259,10 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
         {
           '&': { fontSize: `${size}px` },
           '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
-          '.cm-content': { caretColor: 'var(--accent-cyan)', padding: '8px 0' },
-          '.cm-cursor': { borderLeftColor: 'var(--accent-cyan)', borderLeftWidth: '2px' },
+          '.cm-content': { caretColor: 'var(--accent)', padding: '12px 0' },
+          '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
           '.cm-selectionBackground, ::selection': {
-            backgroundColor: 'rgba(44, 177, 216, 0.24) !important',
+            backgroundColor: 'var(--accent-soft) !important',
           },
           '.cm-tooltip.cm-tooltip-autocomplete': {
             backgroundColor: 'var(--bg-elevated)',

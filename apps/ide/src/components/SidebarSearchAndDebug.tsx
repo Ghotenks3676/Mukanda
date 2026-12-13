@@ -55,7 +55,7 @@ export const SidebarSearch: React.FC<SearchProps> = ({ files, onJumpToMatch }) =
     <>
       <div className="sidebar-header">
         <span>Pesquisa no Projecto</span>
-        <Search size={14} color="var(--accent-cyan)" />
+        <Search size={14} color="var(--accent)" />
       </div>
       <div className="sidebar-content">
         <div className="sidebar-section">
@@ -85,11 +85,11 @@ export const SidebarSearch: React.FC<SearchProps> = ({ files, onJumpToMatch }) =
           {matches.slice(0, 100).map((m, idx) => (
             <button
               key={`${m.filePath}-${m.line}-${idx}`}
-              className="panel-card"
-              style={{ textAlign: 'left', cursor: 'pointer' }}
+              className="clean-item"
+              style={{ textAlign: 'left', cursor: 'pointer', border: 'none' }}
               onClick={() => onJumpToMatch(m.filePath, m.line)}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--accent-cyan)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--accent)' }}>
                 <span>{m.filePath}</span>
                 <span>Linha {m.line}</span>
               </div>
@@ -131,7 +131,7 @@ export const SidebarDebug: React.FC<DebugProps> = ({
     <>
       <div className="sidebar-header">
         <span>Depurador</span>
-        <Bug size={14} color="var(--accent-cyan)" />
+        <Bug size={14} color="var(--accent)" />
       </div>
       <div className="sidebar-content">
         <div className="panel-card">
@@ -181,7 +181,7 @@ export const SidebarDebug: React.FC<DebugProps> = ({
                     paddingBottom: i < snapshot.variables.length - 1 ? 4 : 0,
                   }}
                 >
-                  <span style={{ color: 'var(--accent-cyan)' }}>
+                  <span style={{ color: 'var(--accent)' }}>
                     {v.name} <span style={{ color: 'var(--text-muted)' }}>({v.type})</span>
                   </span>
                   <span style={{ color: 'var(--text-primary)', wordBreak: 'break-all' }}>

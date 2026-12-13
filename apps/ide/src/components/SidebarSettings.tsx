@@ -23,10 +23,10 @@ export const SidebarSettings: React.FC<Props> = ({
     <>
       <div className="sidebar-header">
         <span>Configurações da IDE</span>
-        <Settings size={14} color="var(--accent-cyan)" />
+        <Settings size={14} color="var(--accent)" />
       </div>
       <div className="sidebar-content">
-        <div className="panel-card">
+        <div className="clean-item">
           <div style={{ fontSize: 12, fontWeight: 600 }}>Aparência e Editor</div>
           <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Tema visual</label>
           <select
@@ -35,9 +35,9 @@ export const SidebarSettings: React.FC<Props> = ({
             value={prefs.theme}
             onChange={(e) => onUpdatePrefs({ theme: e.target.value as IdePreferences['theme'] })}
           >
-            <option value="kisoneku-dark">Kisonéku Escuro (Azul/Ciano)</option>
-            <option value="mukanda-oled">Múkanda Noite Profunda</option>
-            <option value="luanda-light">Luanda Dia (Claro)</option>
+            <option value="kisoneku-dark">Escuro Neutro (Padrão)</option>
+            <option value="mukanda-oled">Noite Profunda</option>
+            <option value="luanda-light">Claro Papel</option>
           </select>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
@@ -74,7 +74,7 @@ export const SidebarSettings: React.FC<Props> = ({
           </label>
         </div>
 
-        <div className="panel-card">
+        <div className="clean-item">
           <div style={{ fontSize: 12, fontWeight: 600 }}>Adaptação de Plataforma</div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             Alterne entre o modo Windows (multi-painéis) e o modo Android (barra de símbolos e toque).
@@ -104,7 +104,7 @@ export const SidebarSettings: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="panel-card">
+        <div className="clean-item">
           <div style={{ fontSize: 12, fontWeight: 600 }}>Capacidades da Linguagem ({profile.name})</div>
           <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
             <div>Tipagem dinâmica: <strong>{profile.capabilities.dynamicTyping ? 'Sim' : 'Não (estática)'}</strong></div>
@@ -116,7 +116,7 @@ export const SidebarSettings: React.FC<Props> = ({
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{profile.runtimeNote}</div>
         </div>
 
-        <div className="panel-card">
+        <div className="clean-item">
           <div style={{ fontSize: 12, fontWeight: 600 }}>Componentes do Sistema</div>
           <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
             <div>

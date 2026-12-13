@@ -9,17 +9,20 @@ import {
   CornerDownRight,
   FileOutput,
   FilePlus2,
+  FolderOpen,
   FolderPlus,
   FolderTree,
   GraduationCap,
   History,
   Info,
   Languages,
+  Moon,
   MoreVertical,
   Package,
   PanelBottom,
   PanelLeft,
   Play,
+  Plus,
   RotateCcw,
   Save,
   Search,
@@ -28,6 +31,7 @@ import {
   Smartphone,
   Sparkles,
   Square,
+  Sun,
   Terminal,
   X,
 } from 'lucide-react';
@@ -120,6 +124,8 @@ export const App: React.FC = () => {
   const [androidPane, setAndroidPane] = useState<'files' | 'editor' | 'console' | 'debug' | 'learn' | 'extra'>('editor');
   const [androidMenuOpen, setAndroidMenuOpen] = useState(false);
   const [targetPopoverOpen, setTargetPopoverOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280
@@ -171,7 +177,6 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('mousedown', closePopovers);
   }, []);
 
-  // Load projects from Tauri / local server / IndexedDB-localStorage
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -243,25 +248,6 @@ export const App: React.FC = () => {
     [breakpointsByFile, activeFile]
   );
 
-  // Focus console input when VM pauses for kutanga
-  useEffect(() => {
-    if (snapshot.status === 'waiting_input') {
-      if (isAndroidLayout) setAndroidPane('console');
-      else {
-        if (!prefs.bottomOpen) updatePrefs({ bottomOpen: true });
-        setBottomTab('console');
-      }
-      setTimeout(() => consoleInputRef.current?.focus(), 40);
-    }
-  }, [snapshot.status, isAndroidLayout]);
-
-  const showToast = useCallback((msg: string) => {
-    setStatusBanner(msg);
-    setTimeout(() => {
-      setStatusBanner((curr) => (curr === msg ? null : curr));
-    }, 2800);
-  }, []);
-
   const updatePrefs = useCallback((patch: Partial<IdePreferences>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -270,15 +256,32 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Resizable panel drag handling
+  useEffect(() => {
+    if (snapshot.status === 'waiting_input') {
+      if (isAndroidLayout) setAndroidPane('console');
+      else {
+        updatePrefs({ bottomOpen: true });
+        setBottomTab('console');
+      }
+      setTimeout(() => consoleInputRef.current?.focus(), 40);
+    }
+  }, [snapshot.status, isAndroidLayout, updatePrefs]);
+
+  const showToast = useCallback((msg: string) => {
+    setStatusBanner(msg);
+    setTimeout(() => {
+      setStatusBanner((curr) => (curr === msg ? null : curr));
+    }, 2800);
+  }, []);
+
   useEffect(() => {
     if (!draggingResizer) return;
     const onMove = (e: MouseEvent) => {
       if (draggingResizer === 'sidebar') {
-        const nextW = Math.min(460, Math.max(210, e.clientX - 44));
+        const nextW = Math.min(440, Math.max(210, e.clientX - 10));
         updatePrefs({ sidebarWidth: nextW, sidebarOpen: true });
       } else if (draggingResizer === 'bottom') {
-        const nextH = Math.min(440, Math.max(120, window.innerHeight - e.clientY - 24));
+        const nextH = Math.min(440, Math.max(120, window.innerHeight - e.clientY - 30));
         updatePrefs({ bottomHeight: nextH, bottomOpen: true });
       }
     };
@@ -291,7 +294,6 @@ export const App: React.FC = () => {
     };
   }, [draggingResizer, updatePrefs]);
 
-  // Global IDE keyboard shortcuts (Ctrl+B, Ctrl+J, F10, F11)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
@@ -308,6 +310,10 @@ export const App: React.FC = () => {
           savePrefs(next);
           return next;
         });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        setPaletteQuery('');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -657,7 +663,7 @@ export const App: React.FC = () => {
     if (syntaxErrors.length > 0) {
       if (isAndroidLayout) setAndroidPane('console');
       else {
-        if (!prefs.bottomOpen) updatePrefs({ bottomOpen: true });
+        updatePrefs({ bottomOpen: true });
         setBottomTab('problems');
       }
       setSnapshot({
@@ -694,7 +700,7 @@ export const App: React.FC = () => {
     const res = vm.run();
     setSnapshot(res);
     if (!isAndroidLayout) {
-      if (!prefs.bottomOpen) updatePrefs({ bottomOpen: true });
+      updatePrefs({ bottomOpen: true });
       setBottomTab('console');
     } else if (res.status === 'error') {
       setAndroidPane('console');
@@ -708,7 +714,7 @@ export const App: React.FC = () => {
       bumpRunCount();
       setSnapshot(vm.startPaused());
       if (!isAndroidLayout) {
-        if (!prefs.bottomOpen) updatePrefs({ bottomOpen: true });
+        updatePrefs({ bottomOpen: true });
         setBottomTab('inspector');
       }
       return;
@@ -724,7 +730,7 @@ export const App: React.FC = () => {
       bumpRunCount();
       setSnapshot(vm.startPaused());
       if (!isAndroidLayout) {
-        if (!prefs.bottomOpen) updatePrefs({ bottomOpen: true });
+        updatePrefs({ bottomOpen: true });
         setBottomTab('inspector');
       }
       return;
@@ -815,12 +821,17 @@ export const App: React.FC = () => {
     editorRef.current?.insertAtCursor(`${impKw} "${libId}"\n`);
   };
 
-  const openPanelView = (view: ActivityViewId) => {
-    if (activityView === view && prefs.sidebarOpen) {
-      updatePrefs({ sidebarOpen: false });
+  const openSidebarPanel = (view: ActivityViewId) => {
+    setActivityView(view);
+    if (!prefs.sidebarOpen) updatePrefs({ sidebarOpen: true });
+  };
+
+  const openBottomDockTab = (tab: BottomDockTab) => {
+    if (prefs.bottomOpen && bottomTab === tab) {
+      updatePrefs({ bottomOpen: false });
     } else {
-      setActivityView(view);
-      if (!prefs.sidebarOpen) updatePrefs({ sidebarOpen: true });
+      setBottomTab(tab);
+      updatePrefs({ bottomOpen: true });
     }
   };
 
@@ -833,12 +844,9 @@ export const App: React.FC = () => {
         items: [
           {
             id: 'new-file',
-            label: 'Novo ficheiro (.muk)',
+            label: 'Novo separador (.muk)',
             icon: <FilePlus2 size={13} />,
-            onSelect: () => {
-              const name = `ficheiro_${activeBundle.files.length + 1}.muk`;
-              handleCreateFile(name);
-            },
+            onSelect: () => handleCreateFile(`ficheiro_${activeBundle.files.length + 1}.muk`),
           },
           {
             id: 'new-proj',
@@ -890,14 +898,20 @@ export const App: React.FC = () => {
             onSelect: handleFormat,
           },
           {
-            id: 'search-proj',
-            label: 'Pesquisar em todo o projecto',
+            id: 'palette',
+            label: 'Navegação rápida',
             icon: <Search size={13} />,
+            shortcut: 'Ctrl+K',
             separatorBefore: true,
             onSelect: () => {
-              setActivityView('search');
-              updatePrefs({ sidebarOpen: true });
+              setPaletteOpen(true);
+              setPaletteQuery('');
             },
+          },
+          {
+            id: 'search-proj',
+            label: 'Pesquisar em todo o projecto',
+            onSelect: () => openSidebarPanel('search'),
           },
         ],
       },
@@ -907,7 +921,7 @@ export const App: React.FC = () => {
         items: [
           {
             id: 'toggle-side',
-            label: prefs.sidebarOpen ? 'Recolher barra lateral' : 'Mostrar barra lateral',
+            label: prefs.sidebarOpen ? 'Recolher painel lateral' : 'Mostrar painel lateral',
             icon: <PanelLeft size={13} />,
             shortcut: 'Ctrl+B',
             onSelect: () => updatePrefs({ sidebarOpen: !prefs.sidebarOpen }),
@@ -920,20 +934,25 @@ export const App: React.FC = () => {
             onSelect: () => updatePrefs({ bottomOpen: !prefs.bottomOpen }),
           },
           {
+            id: 'theme-switch',
+            label: prefs.theme === 'luanda-light' ? 'Mudar para tema escuro' : 'Mudar para tema claro',
+            icon: prefs.theme === 'luanda-light' ? <Moon size={13} /> : <Sun size={13} />,
+            separatorBefore: true,
+            onSelect: () =>
+              updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' }),
+          },
+          {
             id: 'toggle-android',
             label: isAndroidLayout ? 'Mudar para vista Windows' : 'Pré-visualizar vista Android',
             icon: <Smartphone size={13} />,
-            separatorBefore: true,
             onSelect: () => updatePrefs({ platformMode: isAndroidLayout ? 'windows' : 'android' }),
           },
           {
             id: 'open-settings',
             label: 'Configurações da IDE',
             icon: <Settings size={13} />,
-            onSelect: () => {
-              setActivityView('settings');
-              updatePrefs({ sidebarOpen: true });
-            },
+            separatorBefore: true,
+            onSelect: () => openSidebarPanel('settings'),
           },
         ],
       },
@@ -977,7 +996,7 @@ export const App: React.FC = () => {
           },
           {
             id: 'toggle-bp',
-            label: 'Alternar ponto de paragem na linha actual',
+            label: 'Alternar ponto de paragem',
             separatorBefore: true,
             onSelect: () => toggleBreakpoint(cursorPos.line),
           },
@@ -991,19 +1010,13 @@ export const App: React.FC = () => {
             id: 'open-lexicon',
             label: 'Línguas nacionais e variantes',
             icon: <Languages size={13} />,
-            onSelect: () => {
-              setActivityView('lexicon');
-              updatePrefs({ sidebarOpen: true });
-            },
+            onSelect: () => openSidebarPanel('lexicon'),
           },
           {
             id: 'open-libs',
-            label: 'Bibliotecas e dependências',
+            label: 'Bibliotecas e módulos',
             icon: <Package size={13} />,
-            onSelect: () => {
-              setActivityView('libraries');
-              updatePrefs({ sidebarOpen: true });
-            },
+            onSelect: () => openSidebarPanel('libraries'),
           },
           {
             id: 'dup-proj',
@@ -1028,27 +1041,24 @@ export const App: React.FC = () => {
             label: 'Biblioteca de exemplos',
             icon: <BookOpen size={13} />,
             onSelect: () => {
-              setActivityView('learn');
               setLearnSubTab('examples');
-              updatePrefs({ sidebarOpen: true });
+              openSidebarPanel('learn');
             },
           },
           {
             id: 'learn-tut',
             label: 'Tutoriais guiados',
             onSelect: () => {
-              setActivityView('learn');
               setLearnSubTab('tutorials');
-              updatePrefs({ sidebarOpen: true });
+              openSidebarPanel('learn');
             },
           },
           {
             id: 'learn-exer',
             label: 'Exercícios práticos',
             onSelect: () => {
-              setActivityView('learn');
               setLearnSubTab('exercises');
-              updatePrefs({ sidebarOpen: true });
+              openSidebarPanel('learn');
             },
           },
           {
@@ -1056,18 +1066,16 @@ export const App: React.FC = () => {
             label: 'Dicionário de programação',
             separatorBefore: true,
             onSelect: () => {
-              setActivityView('learn');
               setLearnSubTab('dictionary');
-              updatePrefs({ sidebarOpen: true });
+              openSidebarPanel('learn');
             },
           },
           {
             id: 'learn-err',
             label: 'Explicação de erros',
             onSelect: () => {
-              setActivityView('learn');
               setLearnSubTab('errors');
-              updatePrefs({ sidebarOpen: true });
+              openSidebarPanel('learn');
             },
           },
         ],
@@ -1224,11 +1232,10 @@ export const App: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-          Motor Múkanda · {getLanguageProfile(activeBundle?.project.programmingLanguage ?? 'python').name} ·{' '}
-          {activePack.name} —{' '}
-          <strong style={{ color: 'var(--accent-cyan)' }}>{translateExecutionStatus(snapshot.status)}</strong>
+          {getLanguageProfile(activeBundle?.project.programmingLanguage ?? 'python').name} · {activePack.name} —{' '}
+          <strong style={{ color: 'var(--text-primary)' }}>{translateExecutionStatus(snapshot.status)}</strong>
         </span>
-        <button className="btn" style={{ height: 24, padding: '0 8px', fontSize: 11 }} onClick={() => setSnapshot(INITIAL_SNAPSHOT)}>
+        <button className="btn" style={{ height: 24, padding: '0 9px', fontSize: 11 }} onClick={() => setSnapshot(INITIAL_SNAPSHOT)}>
           Limpar
         </button>
       </div>
@@ -1248,7 +1255,7 @@ export const App: React.FC = () => {
 
       {snapshot.status === 'waiting_input' && (
         <form className="console-input-row" onSubmit={handleSubmitConsoleInput}>
-          <span style={{ color: 'var(--accent-cyan)', fontSize: 12, fontWeight: 600 }}>
+          <span style={{ color: 'var(--accent)', fontSize: 12, fontWeight: 600 }}>
             {snapshot.inputPrompt ?? 'Entrada:'}
           </span>
           <input
@@ -1264,7 +1271,7 @@ export const App: React.FC = () => {
       )}
 
       {snapshot.error && (
-        <div className="panel-card" style={{ borderColor: 'rgba(248, 113, 113, 0.5)' }}>
+        <div className="clean-item" style={{ background: 'rgba(229, 107, 111, 0.08)', borderBottom: 'none' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <strong style={{ color: 'var(--status-err)', fontSize: 12 }}>
               [{snapshot.error.code}] Linha {snapshot.error.line}: {snapshot.error.message}
@@ -1274,17 +1281,16 @@ export const App: React.FC = () => {
               style={{ height: 24, padding: '0 8px', fontSize: 11 }}
               onClick={() => {
                 setFocusedErrorCode(snapshot.error?.code ?? null);
-                setActivityView('learn');
                 setLearnSubTab('errors');
                 if (isAndroidLayout) setAndroidPane('learn');
-                else updatePrefs({ sidebarOpen: true });
+                else openSidebarPanel('learn');
               }}
             >
               Explicar erro
             </button>
           </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{snapshot.error.explanation}</div>
-          <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)' }}>{snapshot.error.suggestion}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{snapshot.error.explanation}</div>
+          <div style={{ fontSize: 12, color: 'var(--accent)' }}>{snapshot.error.suggestion}</div>
         </div>
       )}
 
@@ -1297,7 +1303,7 @@ export const App: React.FC = () => {
   );
 
   const renderProblemsPanel = () => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {allDiagnostics.length === 0 ? (
         <div style={{ fontSize: 12, color: 'var(--status-ok)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <CheckCircle2 size={14} /> Sem erros nem avisos em "{activeFile?.name}".
@@ -1306,18 +1312,15 @@ export const App: React.FC = () => {
         allDiagnostics.map((d) => (
           <div
             key={d.id}
-            className="panel-card"
-            style={{
-              borderColor: d.severity === 'error' ? 'rgba(248,113,113,0.45)' : 'rgba(245,158,11,0.45)',
-              cursor: 'pointer',
-            }}
+            className="clean-item"
+            style={{ cursor: 'pointer' }}
             onClick={() => {
               if (isAndroidLayout) setAndroidPane('editor');
               editorRef.current?.revealLine(d.line);
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: d.severity === 'error' ? 'var(--status-err)' : 'var(--status-warn)' }}>
+              <span style={{ fontSize: 12, fontWeight: 500, color: d.severity === 'error' ? 'var(--status-err)' : 'var(--status-warn)' }}>
                 [{d.code}] Linha {d.line}:{d.column} — {d.message}
               </span>
               <button
@@ -1326,10 +1329,9 @@ export const App: React.FC = () => {
                 onClick={(e) => {
                   e.stopPropagation();
                   setFocusedErrorCode(d.code);
-                  setActivityView('learn');
                   setLearnSubTab('errors');
                   if (isAndroidLayout) setAndroidPane('learn');
-                  else updatePrefs({ sidebarOpen: true });
+                  else openSidebarPanel('learn');
                 }}
               >
                 Explicar
@@ -1343,14 +1345,14 @@ export const App: React.FC = () => {
   );
 
   const renderInspectorPanel = () => (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 18 }}>
       <div>
         <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
           Variáveis em memória
         </div>
         {snapshot.variables.length === 0 ? (
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Execute passo a passo (Passo) para inspeccionar variáveis.
+            Execute passo a passo (Passo) para observar variáveis.
           </div>
         ) : (
           <table className="data-table">
@@ -1365,7 +1367,7 @@ export const App: React.FC = () => {
             <tbody>
               {snapshot.variables.map((v, i) => (
                 <tr key={i}>
-                  <td style={{ color: 'var(--accent-cyan)' }}>{v.name}</td>
+                  <td style={{ color: 'var(--accent)' }}>{v.name}</td>
                   <td style={{ color: 'var(--text-muted)' }}>{v.type}</td>
                   <td>{formatRuntimeValue(v.value)}</td>
                   <td style={{ color: 'var(--text-muted)' }}>
@@ -1408,7 +1410,7 @@ export const App: React.FC = () => {
   const renderHistoryPanel = () => {
     const fileHist = historyEntries.filter((h) => h.filePath === activeFile?.path);
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {fileHist.length === 0 ? (
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             Guarde ou formate o ficheiro para registar pontos no histórico de alterações.
@@ -1417,11 +1419,11 @@ export const App: React.FC = () => {
           fileHist.map((entry) => (
             <div
               key={entry.id}
-              className="panel-card"
+              className="clean-item"
               style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
             >
               <div>
-                <div style={{ fontSize: 12, fontWeight: 600 }}>{entry.label}</div>
+                <div style={{ fontSize: 12, fontWeight: 500 }}>{entry.label}</div>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   {new Date(entry.timestamp).toLocaleString()} · {entry.content.split('\n').length} linha(s)
                 </div>
@@ -1498,122 +1500,12 @@ export const App: React.FC = () => {
     });
   };
 
-  const editorTabsAndStage = (
-    <>
-      <div className="tabs-bar">
-        {openTabs.map((tabPath) => {
-          const fileObj = activeBundle.files.find((f) => f.path === tabPath);
-          if (!fileObj) return null;
-          const isActive = tabPath === activeFile.path;
-          const isDirty = dirtyFiles.has(tabPath);
-          return (
-            <div
-              key={tabPath}
-              className={`editor-tab ${isActive ? 'active' : ''}`}
-              onClick={() => setActiveFilePath(tabPath)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setContextMenu({
-                  x: e.clientX,
-                  y: e.clientY,
-                  items: [
-                    { id: 'tab-save', label: 'Guardar', icon: <Save size={13} />, onSelect: () => handleSaveFile(tabPath) },
-                    {
-                      id: 'tab-exp',
-                      label: 'Exportar...',
-                      icon: <FileOutput size={13} />,
-                      onSelect: () => {
-                        setActiveFilePath(tabPath);
-                        setExportOpen(true);
-                      },
-                    },
-                    {
-                      id: 'tab-close',
-                      label: 'Fechar aba',
-                      disabled: openTabs.length <= 1,
-                      separatorBefore: true,
-                      onSelect: () => {
-                        const next = openTabs.filter((t) => t !== tabPath);
-                        setOpenTabs(next);
-                        if (activeFilePath === tabPath) setActiveFilePath(next[0]);
-                      },
-                    },
-                    {
-                      id: 'tab-close-others',
-                      label: 'Fechar outras abas',
-                      disabled: openTabs.length <= 1,
-                      onSelect: () => {
-                        setOpenTabs([tabPath]);
-                        setActiveFilePath(tabPath);
-                      },
-                    },
-                  ],
-                });
-              }}
-            >
-              <Code2 size={13} color={isActive ? 'var(--accent-cyan)' : 'var(--text-muted)'} />
-              <span>
-                {fileObj.name}
-                {isDirty ? ' •' : ''}
-              </span>
-              {openTabs.length > 1 && (
-                <button
-                  className="tab-close"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const next = openTabs.filter((t) => t !== tabPath);
-                    setOpenTabs(next);
-                    if (activeFilePath === tabPath) setActiveFilePath(next[0]);
-                  }}
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {!isAndroidLayout && (
-        <div className="breadcrumb-bar">
-          <span>
-            {activeBundle.project.name} › <strong style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{activeFile.name}</strong>
-          </span>
-          <span>
-            {langProfile.name} · {activeVariant.name}
-          </span>
-        </div>
-      )}
-
-      <div className="editor-stage" onContextMenu={openEditorContextMenu}>
-        <MukandaCodeEditor
-          ref={editorRef}
-          value={activeFile.content}
-          variant={activeVariant}
-          diagnostics={allDiagnostics}
-          breakpoints={activeBreakpoints}
-          activeDebugLine={snapshot.currentLine}
-          activeDependencies={activeBundle.project.dependencies}
-          fontSize={prefs.fontSize}
-          tabSize={prefs.tabSize}
-          themeId={prefs.theme}
-          onChange={handleEditorChange}
-          onToggleBreakpoint={toggleBreakpoint}
-          onCursorChange={(line, col) => setCursorPos({ line, col })}
-          onSaveShortcut={() => handleSaveFile()}
-          onRunShortcut={handleRun}
-          onFormatShortcut={handleFormat}
-        />
-      </div>
-    </>
-  );
-
   const brandMark = (
-    <div className="brand-badge">
-      <svg width="20" height="20" viewBox="0 0 64 64" fill="none">
-        <rect width="64" height="64" rx="14" fill="#16202B" stroke="#223040" strokeWidth="3" />
-        <path d="M20 17V47" stroke="#2CB1D8" strokeWidth="5" strokeLinecap="round" />
-        <path d="M43 18L25 32L43 46" stroke="#E6EDF5" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+    <div className="brand-pill">
+      <svg width="18" height="18" viewBox="0 0 64 64" fill="none">
+        <rect width="64" height="64" rx="16" fill="var(--bg-elevated)" />
+        <path d="M21 17V47" stroke="var(--accent)" strokeWidth="5.5" strokeLinecap="round" />
+        <path d="M43 18L26 32L43 46" stroke="var(--text-primary)" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <span>Kisonéku</span>
     </div>
@@ -1635,161 +1527,284 @@ export const App: React.FC = () => {
     />
   );
 
+  const renderEditor = () => (
+    <div className="editor-sheet" onContextMenu={openEditorContextMenu}>
+      <MukandaCodeEditor
+        ref={editorRef}
+        value={activeFile.content}
+        variant={activeVariant}
+        diagnostics={allDiagnostics}
+        breakpoints={activeBreakpoints}
+        activeDebugLine={snapshot.currentLine}
+        activeDependencies={activeBundle.project.dependencies}
+        fontSize={prefs.fontSize}
+        tabSize={prefs.tabSize}
+        themeId={prefs.theme}
+        onChange={handleEditorChange}
+        onToggleBreakpoint={toggleBreakpoint}
+        onCursorChange={(line, col) => setCursorPos({ line, col })}
+        onSaveShortcut={() => handleSaveFile()}
+        onRunShortcut={handleRun}
+        onFormatShortcut={handleFormat}
+      />
+    </div>
+  );
+
+  const renderBrowserTabs = (compact = false) => (
+    <div className="browser-tabs">
+      {openTabs.map((tabPath) => {
+        const fileObj = activeBundle.files.find((f) => f.path === tabPath);
+        if (!fileObj) return null;
+        const isActive = tabPath === activeFile.path;
+        const isDirty = dirtyFiles.has(tabPath);
+        return (
+          <div
+            key={tabPath}
+            className={`browser-tab ${isActive ? 'active' : ''}`}
+            onClick={() => setActiveFilePath(tabPath)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenu({
+                x: e.clientX,
+                y: e.clientY,
+                items: [
+                  { id: 'tab-save', label: 'Guardar', icon: <Save size={13} />, onSelect: () => handleSaveFile(tabPath) },
+                  {
+                    id: 'tab-exp',
+                    label: 'Exportar...',
+                    icon: <FileOutput size={13} />,
+                    onSelect: () => {
+                      setActiveFilePath(tabPath);
+                      setExportOpen(true);
+                    },
+                  },
+                  {
+                    id: 'tab-close',
+                    label: 'Fechar separador',
+                    disabled: openTabs.length <= 1,
+                    separatorBefore: true,
+                    onSelect: () => {
+                      const next = openTabs.filter((t) => t !== tabPath);
+                      setOpenTabs(next);
+                      if (activeFilePath === tabPath) setActiveFilePath(next[0]);
+                    },
+                  },
+                  {
+                    id: 'tab-close-others',
+                    label: 'Fechar outros separadores',
+                    disabled: openTabs.length <= 1,
+                    onSelect: () => {
+                      setOpenTabs([tabPath]);
+                      setActiveFilePath(tabPath);
+                    },
+                  },
+                ],
+              });
+            }}
+          >
+            <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {fileObj.name}
+              {isDirty ? ' •' : ''}
+            </span>
+            {openTabs.length > 1 && (
+              <button
+                className="tab-close"
+                title="Fechar separador"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const next = openTabs.filter((t) => t !== tabPath);
+                  setOpenTabs(next);
+                  if (activeFilePath === tabPath) setActiveFilePath(next[0]);
+                }}
+              >
+                <X size={11} />
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {!compact && (
+        <button
+          className="browser-tab-new"
+          title="Novo ficheiro (.muk)"
+          onClick={() => handleCreateFile(`ficheiro_${activeBundle.files.length + 1}.muk`)}
+        >
+          <Plus size={14} />
+        </button>
+      )}
+    </div>
+  );
+
   // Android Touch Layout
   if (isAndroidLayout) {
     const mobileShell = (
       <div className="ide-shell" data-platform="android">
         {hiddenFileInput}
-        <header className="topbar">
-          <div className="topbar-left">{brandMark}</div>
+        <header className="browser-chrome">
+          <div className="omnibar-row" style={{ height: 48, padding: '0 10px' }}>
+            {brandMark}
 
-          <div className="exec-cluster">
-            <button className="exec-btn run" onClick={handleRun} title="Executar">
-              <Play size={13} /> Executar
-            </button>
-            <button className="exec-btn" onClick={handleStepOver} title="Passo seguinte">
-              <SkipForward size={13} />
-            </button>
-            <button
-              className="exec-btn stop"
-              disabled={snapshot.status === 'idle'}
-              onClick={handleStop}
-              title="Parar"
-            >
-              <Square size={13} />
-            </button>
+            <div className="exec-cluster">
+              <button className="exec-btn run" onClick={handleRun} title="Executar">
+                <Play size={13} /> Executar
+              </button>
+              <button className="exec-btn" onClick={handleStepOver} title="Passo seguinte">
+                <SkipForward size={13} />
+              </button>
+              <button
+                className="exec-btn stop"
+                disabled={snapshot.status === 'idle'}
+                onClick={handleStop}
+                title="Parar"
+              >
+                <Square size={12} />
+              </button>
+            </div>
+
+            <div className="omnibar-actions" style={{ position: 'relative' }}>
+              <button className="btn btn-icon" onClick={() => setExportOpen(true)} title="Exportar">
+                <FileOutput size={14} />
+              </button>
+              <button
+                className="btn btn-icon"
+                onClick={() => setAndroidMenuOpen((v) => !v)}
+                title="Mais opções"
+              >
+                <MoreVertical size={15} />
+              </button>
+              {androidMenuOpen && (
+                <div className="menu-dropdown" style={{ right: 0, left: 'auto' }}>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      handleSaveFile();
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label"><Save size={13} /> Guardar ficheiro</span>
+                  </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      handleFormat();
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label"><Sparkles size={13} /> Formatar código</span>
+                  </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' });
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label">
+                      {prefs.theme === 'luanda-light' ? <Moon size={13} /> : <Sun size={13} />}
+                      {prefs.theme === 'luanda-light' ? 'Tema escuro' : 'Tema claro'}
+                    </span>
+                  </button>
+                  <div className="menu-separator" />
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      setActivityView('lexicon');
+                      setAndroidPane('extra');
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label"><Languages size={13} /> Línguas e variantes</span>
+                  </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      setActivityView('libraries');
+                      setAndroidPane('extra');
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label"><Package size={13} /> Bibliotecas</span>
+                  </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      setActivityView('search');
+                      setAndroidPane('extra');
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label"><Search size={13} /> Pesquisar no projecto</span>
+                  </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      setActivityView('settings');
+                      setAndroidPane('extra');
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label"><Settings size={13} /> Configurações</span>
+                  </button>
+                  <div className="menu-separator" />
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      updatePrefs({ platformMode: 'windows' });
+                      setAndroidMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-label">Mudar para vista Windows</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="topbar-right" style={{ position: 'relative' }}>
-            <button className="btn btn-icon" onClick={() => setExportOpen(true)} title="Exportar">
-              <FileOutput size={14} />
-            </button>
-            <button
-              className="btn btn-icon"
-              onClick={() => setAndroidMenuOpen((v) => !v)}
-              title="Mais opções"
+          <div
+            style={{
+              display: 'flex',
+              gap: 6,
+              padding: '6px 10px',
+              background: 'var(--bg-canvas)',
+            }}
+          >
+            <select
+              className="select-control"
+              style={{ flex: 1 }}
+              value={activeBundle.project.programmingLanguage}
+              onChange={(e) => handleProgrammingLanguageChange(e.target.value as ProgrammingLanguageId)}
             >
-              <MoreVertical size={15} />
-            </button>
-            {androidMenuOpen && (
-              <div className="menu-dropdown" style={{ right: 0, left: 'auto' }}>
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    handleSaveFile();
-                    setAndroidMenuOpen(false);
-                  }}
-                >
-                  <span className="menu-item-label"><Save size={13} /> Guardar ficheiro</span>
-                </button>
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    handleFormat();
-                    setAndroidMenuOpen(false);
-                  }}
-                >
-                  <span className="menu-item-label"><Sparkles size={13} /> Formatar código</span>
-                </button>
-                <div className="menu-separator" />
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    setActivityView('lexicon');
-                    setAndroidPane('extra');
-                    setAndroidMenuOpen(false);
-                  }}
-                >
-                  <span className="menu-item-label"><Languages size={13} /> Línguas e variantes</span>
-                </button>
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    setActivityView('libraries');
-                    setAndroidPane('extra');
-                    setAndroidMenuOpen(false);
-                  }}
-                >
-                  <span className="menu-item-label"><Package size={13} /> Bibliotecas</span>
-                </button>
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    setActivityView('search');
-                    setAndroidPane('extra');
-                    setAndroidMenuOpen(false);
-                  }}
-                >
-                  <span className="menu-item-label"><Search size={13} /> Pesquisar no projecto</span>
-                </button>
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    setActivityView('settings');
-                    setAndroidPane('extra');
-                    setAndroidMenuOpen(false);
-                  }}
-                >
-                  <span className="menu-item-label"><Settings size={13} /> Configurações</span>
-                </button>
-                <div className="menu-separator" />
-                <button
-                  className="menu-item"
-                  onClick={() => {
-                    updatePrefs({ platformMode: 'windows' });
-                    setAndroidMenuOpen(false);
-                  }}
-                >
-                  <span className="menu-item-label">Mudar para vista Windows</span>
-                </button>
-              </div>
-            )}
+              <option value="visualg">VisuAlg</option>
+              <option value="portugol">Portugol Studio</option>
+              <option value="python">Python</option>
+              <option value="csharp">C#</option>
+            </select>
+            <select
+              className="select-control"
+              style={{ flex: 1.3 }}
+              value={`${activePack.id}::${activeVariant.id}`}
+              onChange={(e) => {
+                const [pId, vId] = e.target.value.split('::');
+                handleSelectPackVariant(pId, vId);
+              }}
+            >
+              {packs.map((p) =>
+                p.variants.map((v) => (
+                  <option key={`${p.id}::${v.id}`} value={`${p.id}::${v.id}`}>
+                    {p.name} ({v.region})
+                  </option>
+                ))
+              )}
+            </select>
           </div>
         </header>
 
-        <div
-          style={{
-            display: 'flex',
-            gap: 6,
-            padding: '5px 8px',
-            background: 'var(--bg-surface)',
-            borderBottom: '1px solid var(--border-subtle)',
-          }}
-        >
-          <select
-            className="select-control"
-            style={{ flex: 1 }}
-            value={activeBundle.project.programmingLanguage}
-            onChange={(e) => handleProgrammingLanguageChange(e.target.value as ProgrammingLanguageId)}
-          >
-            <option value="visualg">VisuAlg</option>
-            <option value="portugol">Portugol Studio</option>
-            <option value="python">Python</option>
-            <option value="csharp">C#</option>
-          </select>
-          <select
-            className="select-control"
-            style={{ flex: 1.3 }}
-            value={`${activePack.id}::${activeVariant.id}`}
-            onChange={(e) => {
-              const [pId, vId] = e.target.value.split('::');
-              handleSelectPackVariant(pId, vId);
-            }}
-          >
-            {packs.map((p) =>
-              p.variants.map((v) => (
-                <option key={`${p.id}::${v.id}`} value={`${p.id}::${v.id}`}>
-                  {p.name} ({v.region})
-                </option>
-              ))
-            )}
-          </select>
-        </div>
-
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: '0 8px' }}>
           {androidPane === 'editor' && (
             <>
-              {editorTabsAndStage}
+              <div style={{ paddingTop: 2 }}>{renderBrowserTabs(true)}</div>
+              {renderEditor()}
               <div className="android-symbol-bar">
                 {androidKeywordKeys.map((kw) => (
                   <button
@@ -1827,9 +1842,9 @@ export const App: React.FC = () => {
           )}
 
           {androidPane === 'console' && (
-            <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 14, background: 'var(--bg-surface)' }}>
+            <div className="editor-sheet" style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 14 }}>
               {renderConsolePanel()}
-              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+              <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: 10 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
                   Problemas ({errorCount} erros, {warnCount} avisos)
                 </div>
@@ -1895,7 +1910,7 @@ export const App: React.FC = () => {
 
     if (prefs.platformMode === 'android' && viewportWidth >= 820) {
       return (
-        <div style={{ width: '100%', height: '100%', background: '#05080C', display: 'flex', justifyContent: 'center' }}>
+        <div style={{ width: '100%', height: '100%', background: 'var(--bg-canvas)', display: 'flex', justifyContent: 'center' }}>
           <div className="android-preview-frame">{mobileShell}</div>
         </div>
       );
@@ -1903,45 +1918,124 @@ export const App: React.FC = () => {
     return mobileShell;
   }
 
-  // Desktop / Windows Layout
-  const primaryActivityItems: { id: ActivityViewId; label: string; icon: React.ReactNode }[] = [
-    { id: 'explorer', label: 'Explorador de projectos', icon: <FolderTree size={18} /> },
-    { id: 'search', label: 'Pesquisar no projecto', icon: <Search size={18} /> },
-    { id: 'debug', label: 'Depurador passo a passo', icon: <Bug size={18} /> },
-    { id: 'lexicon', label: 'Línguas nacionais e variantes', icon: <Languages size={18} /> },
-    { id: 'libraries', label: 'Bibliotecas e dependências', icon: <Package size={18} /> },
-    { id: 'learn', label: 'Centro de aprendizagem', icon: <GraduationCap size={18} /> },
+  // Desktop / Windows Browser-Inspired Layout
+  const railItems: { id: ActivityViewId; label: string; icon: React.ReactNode }[] = [
+    { id: 'explorer', label: 'Ficheiros', icon: <FolderTree size={15} /> },
+    { id: 'search', label: 'Pesquisar', icon: <Search size={15} /> },
+    { id: 'debug', label: 'Depurador', icon: <Bug size={15} /> },
+    { id: 'lexicon', label: 'Línguas', icon: <Languages size={15} /> },
+    { id: 'libraries', label: 'Módulos', icon: <Package size={15} /> },
+    { id: 'learn', label: 'Aprender', icon: <GraduationCap size={15} /> },
+    { id: 'settings', label: 'Configurações', icon: <Settings size={15} /> },
   ];
+
+  const paletteMatches = activeBundle.files.filter((f) =>
+    f.name.toLowerCase().includes(paletteQuery.trim().toLowerCase())
+  );
 
   return (
     <div className="ide-shell" data-platform="windows">
       {hiddenFileInput}
 
-      <header className="topbar">
-        <div className="topbar-left">
-          {brandMark}
-          <MenuBar menus={topMenus} />
+      {/* Browser-Inspired 2-Row Top Chrome */}
+      <header className="browser-chrome">
+        {/* Row 1: Compact Menus + Integrated Browser Tabs + Window Controls */}
+        <div className="tabstrip-row">
+          <div className="tabstrip-left">
+            {brandMark}
+            <MenuBar menus={topMenus} />
+            {renderBrowserTabs(false)}
+          </div>
+
+          <div className="tabstrip-right">
+            <button
+              className={`btn btn-ghost btn-icon ${prefs.sidebarOpen ? 'active' : ''}`}
+              onClick={() => updatePrefs({ sidebarOpen: !prefs.sidebarOpen })}
+              title="Mostrar/recolher painel lateral (Ctrl+B)"
+            >
+              <PanelLeft size={15} />
+            </button>
+            <button
+              className={`btn btn-ghost btn-icon ${prefs.bottomOpen ? 'active' : ''}`}
+              onClick={() => updatePrefs({ bottomOpen: !prefs.bottomOpen })}
+              title="Mostrar/recolher painel inferior (Ctrl+J)"
+            >
+              <PanelBottom size={15} />
+            </button>
+            <button
+              className="btn btn-ghost btn-icon"
+              onClick={() =>
+                updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' })
+              }
+              title={prefs.theme === 'luanda-light' ? 'Mudar para tema escuro' : 'Mudar para tema claro'}
+            >
+              {prefs.theme === 'luanda-light' ? <Moon size={15} /> : <Sun size={15} />}
+            </button>
+            <button
+              className="btn btn-ghost btn-icon"
+              onClick={() => updatePrefs({ platformMode: 'android' })}
+              title="Pré-visualizar vista Android"
+            >
+              <Smartphone size={15} />
+            </button>
+          </div>
         </div>
 
-        <div className="topbar-center">
-          <div className="target-pill-wrap" ref={targetPopoverRef}>
+        {/* Row 2: Browser Omnibar + Execution Cluster */}
+        <div className="omnibar-row">
+          <div className="omnibar-nav">
+            <button
+              className="btn btn-ghost"
+              style={{ height: 28, padding: '0 8px', fontSize: 12 }}
+              onClick={() => openSidebarPanel('explorer')}
+              title="Mudar de projecto"
+            >
+              <FolderOpen size={14} color="var(--text-muted)" />
+              <span>{activeBundle.project.name}</span>
+            </button>
+          </div>
+
+          {/* Unified Múkanda Omnibox */}
+          <div className="omnibox" ref={targetPopoverRef} style={{ position: 'relative' }}>
             <button
               type="button"
-              className="target-pill"
-              title="Alterar linguagem de programação ou língua nacional"
-              onClick={() => setTargetPopoverOpen((v) => !v)}
+              className="omnibox-path"
+              title="Navegação rápida de ficheiros (Ctrl+K)"
+              onClick={() => {
+                setPaletteOpen(true);
+                setPaletteQuery('');
+              }}
             >
-              <span className="target-pill-dot" />
-              <span>{langProfile.name}</span>
-              <span style={{ color: 'var(--text-muted)' }}>·</span>
-              <span style={{ color: 'var(--text-secondary)' }}>{activePack.name}</span>
-              <ChevronDown size={13} color="var(--text-muted)" />
+              <span style={{ color: 'var(--text-muted)' }}>{activeBundle.project.name} /</span>
+              <span className="omnibox-path-file">{activeFile.name}</span>
             </button>
+
+            <div className="omnibox-chips">
+              <button
+                type="button"
+                className="omni-chip"
+                title="Configurar linguagem de programação e língua nacional"
+                onClick={() => setTargetPopoverOpen((v) => !v)}
+              >
+                <span>{langProfile.name}</span>
+                <span style={{ color: 'var(--text-muted)' }}>·</span>
+                <span>{activePack.name}</span>
+                <ChevronDown size={11} />
+              </button>
+              <button
+                type="button"
+                className="tab-close"
+                title="Pesquisar em todo o projecto"
+                onClick={() => openSidebarPanel('search')}
+              >
+                <Search size={13} />
+              </button>
+            </div>
 
             {targetPopoverOpen && (
               <div className="target-popover">
-                <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Configuração do Projecto ({activeBundle.project.name})
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Configuração do Projecto
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
@@ -1986,105 +2080,73 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          <div className="exec-cluster">
-            <button className="exec-btn run" onClick={handleRun} title="Executar programa (F5)">
-              <Play size={13} /> {snapshot.status === 'paused' ? 'Continuar' : 'Executar'}
-            </button>
-            <button className="exec-btn" onClick={handleStepOver} title="Passo seguinte (F10)">
-              <SkipForward size={13} /> Passo
-            </button>
-            <button className="exec-btn" onClick={handleStepInto} title="Entrar na função (F11)">
-              <CornerDownRight size={13} />
-            </button>
+          <div className="omnibar-actions">
+            <div className="exec-cluster">
+              <button className="exec-btn run" onClick={handleRun} title="Executar programa (F5)">
+                <Play size={13} /> {snapshot.status === 'paused' ? 'Continuar' : 'Executar'}
+              </button>
+              <button className="exec-btn" onClick={handleStepOver} title="Passo seguinte (F10)">
+                <SkipForward size={13} /> Passo
+              </button>
+              <button className="exec-btn" onClick={handleStepInto} title="Entrar na função (F11)">
+                <CornerDownRight size={13} />
+              </button>
+              <button
+                className="exec-btn stop"
+                disabled={snapshot.status === 'idle'}
+                onClick={handleStop}
+                title="Parar execução"
+              >
+                <Square size={12} />
+              </button>
+              <button className="exec-btn" onClick={handleRestart} title="Reiniciar execução">
+                <RotateCcw size={12} />
+              </button>
+            </div>
+
             <button
-              className="exec-btn stop"
-              disabled={snapshot.status === 'idle'}
-              onClick={handleStop}
-              title="Parar execução"
+              className={`btn ${isDirtyActive ? 'btn-primary' : ''}`}
+              onClick={() => handleSaveFile()}
+              title="Guardar ficheiro (Ctrl+S)"
             >
-              <Square size={12} />
+              <Save size={13} /> Guardar
             </button>
-            <button className="exec-btn" onClick={handleRestart} title="Reiniciar execução">
-              <RotateCcw size={12} />
+            <button className="btn" onClick={() => setExportOpen(true)} title="Pré-visualizar e exportar">
+              <FileOutput size={13} /> Exportar
             </button>
           </div>
-        </div>
-
-        <div className="topbar-right">
-          <button
-            className={`btn ${isDirtyActive ? 'btn-primary' : ''}`}
-            onClick={() => handleSaveFile()}
-            title="Guardar ficheiro actual (Ctrl+S)"
-          >
-            <Save size={13} /> Guardar
-          </button>
-          <button className="btn" onClick={() => setExportOpen(true)} title="Pré-visualizar e exportar">
-            <FileOutput size={13} /> Exportar
-          </button>
-          <button
-            className={`btn btn-ghost btn-icon ${prefs.sidebarOpen ? 'active' : ''}`}
-            onClick={() => updatePrefs({ sidebarOpen: !prefs.sidebarOpen })}
-            title="Mostrar/recolher barra lateral (Ctrl+B)"
-          >
-            <PanelLeft size={15} />
-          </button>
-          <button
-            className={`btn btn-ghost btn-icon ${prefs.bottomOpen ? 'active' : ''}`}
-            onClick={() => updatePrefs({ bottomOpen: !prefs.bottomOpen })}
-            title="Mostrar/recolher painel inferior (Ctrl+J)"
-          >
-            <PanelBottom size={15} />
-          </button>
-          <button
-            className="btn btn-ghost btn-icon"
-            onClick={() => updatePrefs({ platformMode: 'android' })}
-            title="Pré-visualizar experiência Android"
-          >
-            <Smartphone size={15} />
-          </button>
         </div>
       </header>
 
+      {/* Main Workspace Canvas */}
       <div className="workspace-body">
-        <aside className="activity-bar">
-          <div className="activity-stack">
-            {primaryActivityItems.map((item) => (
-              <button
-                key={item.id}
-                className={`activity-btn ${prefs.sidebarOpen && activityView === item.id ? 'active' : ''}`}
-                title={item.label}
-                onClick={() => openPanelView(item.id)}
-              >
-                {item.icon}
-              </button>
-            ))}
-          </div>
-          <div className="activity-stack">
-            <button
-              className={`activity-btn ${prefs.sidebarOpen && activityView === 'settings' ? 'active' : ''}`}
-              title="Configurações"
-              onClick={() => openPanelView('settings')}
-            >
-              <Settings size={18} />
-            </button>
-          </div>
-        </aside>
-
         {prefs.sidebarOpen && (
           <>
             <aside className="sidebar" style={{ width: prefs.sidebarWidth }}>
+              <div className="sidebar-rail">
+                {railItems.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`rail-btn ${activityView === item.id ? 'active' : ''}`}
+                    title={item.label}
+                    onClick={() => setActivityView(item.id)}
+                  >
+                    {item.icon}
+                  </button>
+                ))}
+              </div>
               {renderSidebarContent(activityView)}
             </aside>
             <div
               className={`splitter-v ${draggingResizer === 'sidebar' ? 'dragging' : ''}`}
-              title="Arrastar para redimensionar barra lateral"
+              title="Arrastar para redimensionar painel lateral"
               onMouseDown={() => setDraggingResizer('sidebar')}
             />
           </>
         )}
 
         <main className="editor-column">
-          {editorTabsAndStage}
+          {renderEditor()}
 
           {prefs.bottomOpen && (
             <>
@@ -2147,18 +2209,32 @@ export const App: React.FC = () => {
         </main>
       </div>
 
+      {/* Subtle Bottom Status Strip with Quick Dock Toggles */}
       <footer className="statusbar">
         <div className="statusbar-group">
-          <span>Kisonéku · Projecto Múkanda</span>
-          <span>
-            {langProfile.name} · {activePack.name} ({activeVariant.region})
-          </span>
+          <button
+            className={`status-dock-pill ${prefs.bottomOpen && bottomTab === 'console' ? 'active' : ''}`}
+            onClick={() => openBottomDockTab('console')}
+          >
+            <Terminal size={12} /> Consola
+          </button>
+          <button
+            className={`status-dock-pill ${prefs.bottomOpen && bottomTab === 'problems' ? 'active' : ''}`}
+            onClick={() => openBottomDockTab('problems')}
+          >
+            <AlertTriangle size={12} /> {errorCount} erro(s) · {warnCount} aviso(s)
+          </button>
+          <button
+            className={`status-dock-pill ${prefs.bottomOpen && bottomTab === 'inspector' ? 'active' : ''}`}
+            onClick={() => openBottomDockTab('inspector')}
+          >
+            <Bug size={12} /> Inspector
+          </button>
           <span>Estado: {translateExecutionStatus(snapshot.status)}</span>
         </div>
+
         <div className="statusbar-group">
-          <span>
-            {errorCount} erro(s) · {warnCount} aviso(s)
-          </span>
+          <span>{activeVariant.name}</span>
           <span>
             Lin {cursorPos.line}, Col {cursorPos.col}
           </span>
@@ -2184,6 +2260,52 @@ export const App: React.FC = () => {
         onClose={() => setExportOpen(false)}
       />
 
+      {/* Quick Omnibox / File Switcher Modal (Ctrl+K) */}
+      {paletteOpen && (
+        <div className="modal-backdrop" onClick={() => setPaletteOpen(false)}>
+          <div
+            className="modal-panel"
+            style={{ maxWidth: 480, marginBottom: '20vh' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-hairline)' }}>
+              <input
+                className="field-input"
+                placeholder="Ir para ficheiro no projecto..."
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div style={{ padding: 8, maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {paletteMatches.map((f) => (
+                <button
+                  key={f.path}
+                  className={`file-row ${f.path === activeFile.path ? 'active' : ''}`}
+                  style={{ border: 'none', width: '100%', textAlign: 'left' }}
+                  onClick={() => {
+                    handleSelectFile(f.path);
+                    setPaletteOpen(false);
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Code2 size={14} color="var(--accent)" /> {f.name}
+                  </span>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {f.path === activeBundle.project.entryFile ? 'Principal' : '.muk'}
+                  </span>
+                </button>
+              ))}
+              {paletteMatches.length === 0 && (
+                <div style={{ padding: 12, fontSize: 12, color: 'var(--text-muted)' }}>
+                  Nenhum ficheiro encontrado.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {aboutOpen && (
         <div className="modal-backdrop" onClick={() => setAboutOpen(false)}>
           <div className="modal-panel" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
@@ -2195,13 +2317,13 @@ export const App: React.FC = () => {
             </div>
             <div className="modal-body" style={{ fontSize: 12.5, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
               <p style={{ margin: 0 }}>
-                <strong style={{ color: 'var(--text-primary)' }}>Kisonéku IDE</strong> faz parte do{' '}
-                <strong style={{ color: 'var(--accent-cyan)' }}>Projecto Múkanda</strong>, permitindo programar com
+                <strong style={{ color: 'var(--text-primary)' }}>Kisonéku IDE</strong> integra o{' '}
+                <strong style={{ color: 'var(--accent)' }}>Projecto Múkanda</strong>, permitindo programar com
                 palavras-chave de línguas nacionais angolanas em VisuAlg, Portugol Studio, Python e C#.
               </p>
               <p style={{ margin: 0 }}>
-                Formato de código: <code>.muk</code> · Ficheiro de projecto: <code>.mukproj</code> · Motor de execução
-                nativo multiplataforma (Windows e Android via Tauri 2).
+                Formato de código: <code>.muk</code> · Ficheiro de projecto: <code>.mukproj</code> · Multiplataforma
+                nativa (Windows e Android via Tauri 2).
               </p>
             </div>
             <div className="modal-footer">

@@ -94,7 +94,7 @@ export const ExportModal: React.FC<Props> = ({
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FileOutput size={16} color="var(--accent-cyan)" />
+            <FileOutput size={16} color="var(--accent)" />
             Exportar Programa (Pré-visualização)
           </span>
           <button className="tab-close" onClick={onClose}>

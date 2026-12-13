@@ -309,7 +309,7 @@ export const SidebarExplorer: React.FC<Props> = ({
                   ) : (
                     <>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                        <FileCode2 size={14} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
+                        <FileCode2 size={14} color="var(--accent)" style={{ flexShrink: 0 }} />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {file.name}
                           {isDirty ? ' •' : ''}

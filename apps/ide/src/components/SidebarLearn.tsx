@@ -122,7 +122,7 @@ export const SidebarLearn: React.FC<Props> = ({
     <>
       <div className="sidebar-header">
         <span>Centro de Aprendizagem</span>
-        <GraduationCap size={14} color="var(--accent-cyan)" />
+        <GraduationCap size={14} color="var(--accent)" />
       </div>
 
       <div className="sidebar-content">
@@ -151,7 +151,7 @@ export const SidebarLearn: React.FC<Props> = ({
         {activeSubTab === 'examples' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {CODE_EXAMPLES.map((ex) => (
-              <div key={ex.id} className="panel-card">
+              <div key={ex.id} className="clean-item">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong style={{ fontSize: 12 }}>{ex.title}</strong>
                   <span className="pill">{ex.difficulty}</span>
@@ -173,7 +173,7 @@ export const SidebarLearn: React.FC<Props> = ({
             {TUTORIALS.map((tut) => {
               const done = progress.completedTutorials.includes(tut.id);
               return (
-                <div key={tut.id} className="panel-card">
+                <div key={tut.id} className="clean-item">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <strong style={{ fontSize: 12 }}>{tut.title}</strong>
                     <span className={`pill ${done ? 'pill-verified' : ''}`}>
@@ -183,7 +183,7 @@ export const SidebarLearn: React.FC<Props> = ({
                   <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{tut.summary}</div>
                   {tut.steps.map((st, idx) => (
                     <div key={idx} style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 6 }}>
-                      <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--accent-cyan)' }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--accent)' }}>
                         {st.heading}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
@@ -225,7 +225,7 @@ export const SidebarLearn: React.FC<Props> = ({
               const done = progress.completedExercises.includes(ex.id);
               const fb = exerciseFeedback[ex.id];
               return (
-                <div key={ex.id} className="panel-card">
+                <div key={ex.id} className="clean-item">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong style={{ fontSize: 12 }}>{ex.title}</strong>
                     <span className={`pill ${done ? 'pill-verified' : ''}`}>
@@ -274,7 +274,7 @@ export const SidebarLearn: React.FC<Props> = ({
         {activeSubTab === 'dictionary' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {PROGRAMMING_DICTIONARY.map((item) => (
-              <div key={item.term} className="panel-card">
+              <div key={item.term} className="clean-item">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong style={{ fontSize: 12 }}>{item.term}</strong>
                   <span className="pill">{item.category}</span>
@@ -283,7 +283,7 @@ export const SidebarLearn: React.FC<Props> = ({
                   {item.definition}
                 </div>
                 {item.kimbunduKeyword && (
-                  <div style={{ fontSize: 11, color: 'var(--accent-cyan)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--accent)' }}>
                     Kimbundu: <code>{item.kimbunduKeyword}</code>
                   </div>
                 )}
@@ -300,8 +300,8 @@ export const SidebarLearn: React.FC<Props> = ({
               return (
                 <div
                   key={err.code}
-                  className="panel-card"
-                  style={highlighted ? { borderColor: 'var(--accent-cyan)' } : undefined}
+                  className="clean-item"
+                  style={highlighted ? { background: 'var(--accent-soft)' } : undefined}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -326,9 +326,9 @@ export const SidebarLearn: React.FC<Props> = ({
         )}
 
         {activeSubTab === 'progress' && (
-          <div className="panel-card">
+          <div className="clean-item">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-              <Award size={15} color="var(--accent-cyan)" /> Histórico de Aprendizagem
+              <Award size={15} color="var(--accent)" /> Histórico de Aprendizagem
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
               <div>
