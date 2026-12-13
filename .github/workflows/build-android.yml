@@ -1,0 +1,115 @@
+name: Compilar Android (Tauri 2)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    env:
+      NDK_VERSION: "26.3.11579264"
+
+    steps:
+      - name: Obter código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Configurar Java (JDK 17)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Android NDK, Build-Tools e Plataforma API 34
+        run: |
+          sdkmanager "ndk;${{ env.NDK_VERSION }}" "platforms;android-34" "build-tools;34.0.0"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/${{ env.NDK_VERSION }}" >> "$GITHUB_ENV"
+
+      - name: Configurar Rust e alvos Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: |
+            aarch64-linux-android
+            armv7-linux-androideabi
+            i686-linux-android
+            x86_64-linux-android
+
+      - name: Restaurar cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/ide/src-tauri
+
+      - name: Instalar dependências e compilar frontend
+        run: |
+          npm install
+          npm test
+          npm run build
+
+      - name: Inicializar projecto Android do Tauri 2
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: npx tauri android init --ci
+
+      - name: Configurar assinatura Android via GitHub Secrets (quando definida)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kisoneku-release.jks"
+          printf 'storeFile=%s/kisoneku-release.jks\nkeyAlias=%s\nstorePassword=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP" "$ANDROID_KEY_ALIAS" "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" \
+            > apps/ide/src-tauri/gen/android/keystore.properties
+          node scripts/configure-android-signing.mjs
+
+      - name: Compilar APK assinado (produção)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: npx tauri android build --apk --ci
+
+      - name: Compilar APK de testes (debug) quando sem secrets de lançamento
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: npx tauri android build --apk --debug --ci
+
+      - name: Compilar AAB (Android App Bundle para Play Store)
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: npx tauri android build --aab --ci
+
+      - name: Publicar APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: kisoneku-android-apk
+          path: apps/ide/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Publicar AAB como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: kisoneku-android-aab
+          path: apps/ide/src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error

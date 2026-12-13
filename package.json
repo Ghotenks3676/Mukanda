@@ -1,0 +1,22 @@
+{
+  "name": "kisoneku-ide-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kisonéku IDE — Ambiente de desenvolvimento multiplataforma integrado no Projecto Múkanda",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:ide\"",
+    "dev:server": "npm --workspace=apps/desktop-server run dev",
+    "dev:ide": "npm --workspace=apps/ide run dev",
+    "build": "npm --workspace=packages/mukanda-core run build && npm --workspace=apps/ide run build && npm --workspace=apps/desktop-server run build",
+    "start": "npm --workspace=apps/desktop-server run start",
+    "test": "npm --workspace=packages/mukanda-core run test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  }
+}

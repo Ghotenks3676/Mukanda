@@ -1,0 +1,46 @@
+# Dependências
+node_modules/
+.pnpm-store/
+
+# Builds compilados
+dist/
+dist-ssr/
+*.tsbuildinfo
+packages/*/dist/
+apps/*/dist/
+
+# Tauri & Rust
+apps/ide/src-tauri/target/
+apps/ide/src-tauri/gen/
+
+# Android / Capacitor / Gradle
+.gradle/
+build/
+*.apk
+*.aab
+*.ap_
+local.properties
+
+# Dados locais de execução e exportações do utilizador
+workspaces/
+exports/
+
+# Credenciais, variáveis privadas e chaves de assinatura
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+google-services.json
+
+# Sistema operativo e logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.vite/

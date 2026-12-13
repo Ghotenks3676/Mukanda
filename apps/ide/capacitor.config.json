@@ -1,0 +1,9 @@
+{
+  "appId": "ao.mukanda.kisoneku",
+  "appName": "Kisonéku IDE",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0B1016"
+  }
+}

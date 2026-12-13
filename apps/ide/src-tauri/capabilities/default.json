@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissões base da Kisonéku IDE para janelas e comandos locais Múkanda.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
