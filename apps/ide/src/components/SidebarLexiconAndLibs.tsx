@@ -24,6 +24,7 @@ import type {
   ValidationStatus,
 } from '@mukanda/core';
 import { downloadTextFile } from '../services/workspaceStorage';
+import { ProgressBar, SelectMenu } from './ui/Controls';
 
 interface LexiconProps {
   packs: NationalLanguagePack[];
@@ -157,6 +158,14 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
     reader.readAsText(file);
   };
 
+  const variantOptions = packs.flatMap((pack) =>
+    pack.variants.map((v) => ({
+      value: `${pack.id}::${v.id}`,
+      label: `${pack.name} — ${v.region}`,
+      sublabel: v.name,
+    }))
+  );
+
   return (
     <>
       <div className="sidebar-header">
@@ -167,47 +176,61 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
       <div className="sidebar-content">
         <div className="panel-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Língua nacional e variante</span>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Língua e variante</span>
             <div style={{ display: 'flex', gap: 4 }}>
-              <button className="tab-close" title="Nova língua nacional" onClick={() => setShowNewLang((v) => !v)}>
+              <button
+                className="tab-close"
+                title="Adicionar nova língua nacional"
+                onClick={() => {
+                  setShowNewLang((v) => !v);
+                  setShowNewVariant(false);
+                }}
+              >
                 <Plus size={12} /> Língua
               </button>
-              <button className="tab-close" title="Nova variante" onClick={() => setShowNewVariant((v) => !v)}>
+              <button
+                className="tab-close"
+                title="Clonar variante linguística"
+                onClick={() => {
+                  setShowNewVariant((v) => !v);
+                  setShowNewLang(false);
+                }}
+              >
                 <Plus size={12} /> Var.
               </button>
             </div>
           </div>
 
-          <select
-            className="select-control"
-            style={{ maxWidth: '100%' }}
+          <SelectMenu
             value={`${activePack.id}::${activeVariant.id}`}
-            onChange={(e) => {
-              const [pId, vId] = e.target.value.split('::');
+            onChange={(val) => {
+              const [pId, vId] = val.split('::');
               onSelectPackVariant(pId, vId);
             }}
-          >
-            {packs.map((pack) =>
-              pack.variants.map((v) => (
-                <option key={`${pack.id}::${v.id}`} value={`${pack.id}::${v.id}`}>
-                  {pack.name} — {v.name}
-                </option>
-              ))
-            )}
-          </select>
+            ariaLabel="Seleccionar língua nacional e variante"
+            options={variantOptions}
+          />
 
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
             {activeVariant.orthographyNote}
           </div>
+
+          <ProgressBar
+            value={report.stats.verified}
+            max={report.stats.totalTerms}
+            label="Termos validados"
+          />
 
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <span className="pill pill-verified">{report.stats.verified} verificados</span>
             <span className="pill pill-proposed">{report.stats.proposed} por validar</span>
-            {report.stats.custom > 0 && <span className="pill pill-custom">{report.stats.custom} personalizado(s)</span>}
+            {report.stats.custom > 0 && (
+              <span className="pill pill-custom">{report.stats.custom} personalizado(s)</span>
+            )}
           </div>
 
           {!report.valid && (
-            <div style={{ fontSize: 11, color: 'var(--status-err)' }}>
+            <div className="notice-banner err">
               {report.errors.map((err, i) => (
                 <div key={i}>• {err}</div>
               ))}
@@ -216,13 +239,13 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
 
           <div style={{ display: 'flex', gap: 6 }}>
             <button
-              className="btn"
+              className="btn btn-sm"
               style={{ flex: 1 }}
               onClick={() => downloadTextFile(`${activePack.id}.muklex.json`, JSON.stringify(activePack, null, 2))}
             >
               <Download size={12} /> Exportar léxico
             </button>
-            <label className="btn" style={{ flex: 1, cursor: 'pointer' }}>
+            <label className="btn btn-sm" style={{ flex: 1, cursor: 'pointer' }}>
               <Upload size={12} /> Importar
               <input
                 type="file"
@@ -240,12 +263,13 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
 
         {showNewLang && (
           <form onSubmit={handleCreateLanguage} className="panel-card">
-            <div style={{ fontSize: 11.5, fontWeight: 600 }}>Adicionar nova língua nacional</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>Adicionar língua nacional</div>
             <input
               className="field-input"
               placeholder="Nome (ex: Umbundu, Kikongo...)"
               value={newLangName}
               onChange={(e) => setNewLangName(e.target.value)}
+              autoFocus
             />
             <input
               className="field-input"
@@ -253,18 +277,26 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
               value={newLangIso}
               onChange={(e) => setNewLangIso(e.target.value)}
             />
-            <button type="submit" className="btn btn-primary">Criar língua</button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="submit" className="btn btn-sm btn-primary" style={{ flex: 1 }}>
+                Criar língua
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setShowNewLang(false)}>
+                Cancelar
+              </button>
+            </div>
           </form>
         )}
 
         {showNewVariant && (
           <form onSubmit={handleCreateVariant} className="panel-card">
-            <div style={{ fontSize: 11.5, fontWeight: 600 }}>Clonar variante actual</div>
+            <div style={{ fontSize: 12, fontWeight: 600 }}>Clonar variante actual</div>
             <input
               className="field-input"
               placeholder="Nome da variante..."
               value={newVariantName}
               onChange={(e) => setNewVariantName(e.target.value)}
+              autoFocus
             />
             <input
               className="field-input"
@@ -272,30 +304,43 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
               value={newVariantRegion}
               onChange={(e) => setNewVariantRegion(e.target.value)}
             />
-            <button type="submit" className="btn btn-primary">Criar variante</button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="submit" className="btn btn-sm btn-primary" style={{ flex: 1 }}>
+                Criar variante
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setShowNewVariant(false)}>
+                Cancelar
+              </button>
+            </div>
           </form>
         )}
 
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <input
             className="field-input"
-            placeholder="Filtrar palavra ou conceito..."
+            style={{ flex: 1.4 }}
+            placeholder="Filtrar palavra..."
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
           />
-          <select
-            className="select-control"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | ValidationStatus)}
-          >
-            <option value="all">Todos</option>
-            <option value="verified">Verificados</option>
-            <option value="proposed">Por validar</option>
-            <option value="custom">Personalizados</option>
-          </select>
+          <div style={{ flex: 1, minWidth: 108 }}>
+            <SelectMenu<'all' | ValidationStatus>
+              value={statusFilter}
+              onChange={setStatusFilter}
+              compact
+              align="right"
+              ariaLabel="Filtrar estado do termo"
+              options={[
+                { value: 'all', label: 'Todos' },
+                { value: 'verified', label: 'Verificados' },
+                { value: 'proposed', label: 'Por validar' },
+                { value: 'custom', label: 'Personalizados' },
+              ]}
+            />
+          </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {filteredTerms.map((term) => {
             const isEditing = editingConcept === term.concept;
             const meta = CONCEPT_DESCRIPTIONS[term.concept];
@@ -308,7 +353,7 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
                       border: 'none',
                       padding: 0,
                       fontFamily: 'var(--font-mono)',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       fontSize: 13,
                       color: 'var(--accent)',
                       cursor: 'pointer',
@@ -337,10 +382,10 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
                   </span>
                 </div>
 
-                <div style={{ fontSize: 11.5, color: 'var(--text-primary)' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>
                   <strong>{meta.label}:</strong> {term.meaningPt}
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                   {term.sourceNote}
                 </div>
 
@@ -364,20 +409,20 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
                       onChange={(e) => setEditMeaning(e.target.value)}
                       placeholder="Significado em Português"
                     />
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button
-                        className="btn btn-primary"
+                        className="btn btn-sm btn-primary"
                         onClick={() => handleSaveTermEdit(term.concept, 'verified')}
                       >
-                        Guardar & Validar
+                        Guardar e validar
                       </button>
                       <button
-                        className="btn"
+                        className="btn btn-sm"
                         onClick={() => handleSaveTermEdit(term.concept, 'custom')}
                       >
                         Guardar
                       </button>
-                      <button className="btn" onClick={() => setEditingConcept(null)}>
+                      <button className="btn btn-sm" onClick={() => setEditingConcept(null)}>
                         Cancelar
                       </button>
                     </div>
@@ -385,8 +430,7 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
                 ) : (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                     <button
-                      className="btn"
-                      style={{ padding: '3px 8px', fontSize: 11 }}
+                      className="btn btn-sm"
                       onClick={() => {
                         setEditingConcept(term.concept);
                         setEditKeyword(term.keyword);
@@ -398,8 +442,7 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
                     </button>
                     {term.validationStatus !== 'verified' && (
                       <button
-                        className="btn"
-                        style={{ padding: '3px 8px', fontSize: 11 }}
+                        className="btn btn-sm"
                         onClick={() => handleMarkStatus(term.concept, 'verified')}
                       >
                         <ShieldCheck size={11} /> Validar
@@ -436,51 +479,55 @@ export const SidebarLibraries: React.FC<LibsProps> = ({
         <Package size={14} color="var(--accent)" />
       </div>
       <div className="sidebar-content">
-        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-          Active bibliotecas nas dependências do projecto (.mukproj) ou importe directamente com{' '}
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5, padding: '0 2px' }}>
+          Active bibliotecas nas dependências de <code>.mukproj</code> ou importe no código com{' '}
           <code>kuzombela</code>.
         </div>
 
-        {BUILTIN_LIBRARIES.map((lib) => {
-          const isEnabled = activeDependencies.includes(lib.id);
-          const support = lib.languageSupport[programmingLanguage];
-          return (
-            <div key={lib.id} className="clean-item">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <strong style={{ fontSize: 12.5 }}>{lib.name}</strong>
-                <span className="pill">v{lib.version}</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {BUILTIN_LIBRARIES.map((lib) => {
+            const isEnabled = activeDependencies.includes(lib.id);
+            const support = lib.languageSupport[programmingLanguage];
+            return (
+              <div key={lib.id} className="clean-item">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <strong style={{ fontSize: 12.5 }}>{lib.name}</strong>
+                  <span className={`pill ${isEnabled ? 'pill-verified' : ''}`}>
+                    {isEnabled ? 'Activa' : `v${lib.version}`}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  {lib.description}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Suporte em <strong>{programmingLanguage}</strong>:{' '}
+                  <span style={{ color: support === 'total' ? 'var(--status-ok)' : 'var(--status-warn)', fontWeight: 600 }}>
+                    {support}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    className={`btn btn-sm ${isEnabled ? 'btn-primary' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => onToggleDependency(lib.id)}
+                  >
+                    {isEnabled ? 'Activa no projecto' : 'Activar módulo'}
+                  </button>
+                  <button className="btn btn-sm" onClick={() => onInsertImport(lib.id)}>
+                    Importar
+                  </button>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                  {lib.functions.map((fn) => (
+                    <div key={fn.name} style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                      <code style={{ color: 'var(--accent)' }}>{fn.signature}</code> — {fn.description}
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                {lib.description}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Suporte em <strong>{programmingLanguage}</strong>:{' '}
-                <span style={{ color: support === 'total' ? 'var(--status-ok)' : 'var(--status-warn)' }}>
-                  {support}
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  className={`btn ${isEnabled ? 'btn-primary' : ''}`}
-                  style={{ flex: 1 }}
-                  onClick={() => onToggleDependency(lib.id)}
-                >
-                  {isEnabled ? 'Activa no projecto' : 'Activar módulo'}
-                </button>
-                <button className="btn" onClick={() => onInsertImport(lib.id)}>
-                  Importar
-                </button>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>
-                {lib.functions.map((fn) => (
-                  <div key={fn.name} style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    <code style={{ color: 'var(--accent)' }}>{fn.signature}</code> — {fn.description}
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </>
   );

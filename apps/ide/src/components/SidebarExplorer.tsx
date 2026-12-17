@@ -18,6 +18,7 @@ import { getLanguageProfile } from '@mukanda/core';
 import type { MukCodeFile } from '@mukanda/core';
 import type { ProjectBundle } from '../types/ide';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
+import { SelectMenu } from './ui/Controls';
 
 interface Props {
   projects: ProjectBundle[];
@@ -25,11 +26,11 @@ interface Props {
   activeFilePath: string;
   dirtyFiles: Set<string>;
   onSelectProject: (projectId: string) => void;
-  onCreateProject: (name: string) => void;
+  onOpenNewProjectDialog: () => void;
   onDuplicateProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
   onSelectFile: (path: string) => void;
-  onCreateFile: (name: string) => void;
+  onOpenNewFileDialog: () => void;
   onRenameFile: (oldPath: string, newName: string) => void;
   onDuplicateFile: (path: string) => void;
   onDeleteFile: (path: string) => void;
@@ -46,11 +47,11 @@ export const SidebarExplorer: React.FC<Props> = ({
   activeFilePath,
   dirtyFiles,
   onSelectProject,
-  onCreateProject,
+  onOpenNewProjectDialog,
   onDuplicateProject,
   onDeleteProject,
   onSelectFile,
-  onCreateFile,
+  onOpenNewFileDialog,
   onRenameFile,
   onDuplicateFile,
   onDeleteFile,
@@ -60,31 +61,9 @@ export const SidebarExplorer: React.FC<Props> = ({
   onDownloadProjectFile,
   onImportFiles,
 }) => {
-  const [newProjName, setNewProjName] = useState('');
-  const [showNewProj, setShowNewProj] = useState(false);
-  const [newFileName, setNewFileName] = useState('');
-  const [showNewFile, setShowNewFile] = useState(false);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; file: MukCodeFile } | null>(null);
-
-  const handleCreateProj = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newProjName.trim();
-    if (!trimmed) return;
-    onCreateProject(trimmed);
-    setNewProjName('');
-    setShowNewProj(false);
-  };
-
-  const handleCreateFile = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newFileName.trim();
-    if (!trimmed) return;
-    onCreateFile(trimmed);
-    setNewFileName('');
-    setShowNewFile(false);
-  };
 
   const commitRename = (oldPath: string) => {
     const trimmed = renameValue.trim();
@@ -162,20 +141,14 @@ export const SidebarExplorer: React.FC<Props> = ({
           <button
             className="tab-close"
             title="Novo ficheiro (.muk)"
-            onClick={() => {
-              setShowNewFile((v) => !v);
-              setShowNewProj(false);
-            }}
+            onClick={onOpenNewFileDialog}
           >
             <FilePlus2 size={14} />
           </button>
           <button
             className="tab-close"
             title="Novo projecto (.mukproj)"
-            onClick={() => {
-              setShowNewProj((v) => !v);
-              setShowNewFile(false);
-            }}
+            onClick={onOpenNewProjectDialog}
           >
             <FolderPlus size={14} />
           </button>
@@ -198,7 +171,7 @@ export const SidebarExplorer: React.FC<Props> = ({
               </button>
               <button
                 className="tab-close"
-                title="Guardar cópia do ficheiro .mukproj"
+                title="Guardar cópia de .mukproj"
                 onClick={onDownloadProjectFile}
               >
                 <Download size={12} />
@@ -215,30 +188,16 @@ export const SidebarExplorer: React.FC<Props> = ({
             </div>
           </div>
 
-          <select
-            className="select-control"
+          <SelectMenu
             value={activeProject.project.id}
-            onChange={(e) => onSelectProject(e.target.value)}
-          >
-            {projects.map((b) => (
-              <option key={b.project.id} value={b.project.id}>
-                {b.project.name} ({getLanguageProfile(b.project.programmingLanguage).name})
-              </option>
-            ))}
-          </select>
-
-          {showNewProj && (
-            <form onSubmit={handleCreateProj} style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              <input
-                className="field-input"
-                placeholder="Nome do projecto..."
-                value={newProjName}
-                onChange={(e) => setNewProjName(e.target.value)}
-                autoFocus
-              />
-              <button type="submit" className="btn btn-primary">Criar</button>
-            </form>
-          )}
+            onChange={onSelectProject}
+            ariaLabel="Seleccionar projecto"
+            options={projects.map((b) => ({
+              value: b.project.id,
+              label: b.project.name,
+              sublabel: `${getLanguageProfile(b.project.programmingLanguage).name} · ${b.files.length} ficheiro(s)`,
+            }))}
+          />
         </div>
 
         <div className="sidebar-section" style={{ flex: 1 }}>
@@ -264,19 +223,6 @@ export const SidebarExplorer: React.FC<Props> = ({
               />
             </label>
           </div>
-
-          {showNewFile && (
-            <form onSubmit={handleCreateFile} style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
-              <input
-                className="field-input"
-                placeholder="ex: calculo.muk"
-                value={newFileName}
-                onChange={(e) => setNewFileName(e.target.value)}
-                autoFocus
-              />
-              <button type="submit" className="btn btn-primary">Criar</button>
-            </form>
-          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {activeProject.files.map((file) => {
@@ -309,11 +255,11 @@ export const SidebarExplorer: React.FC<Props> = ({
                   ) : (
                     <>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                        <FileCode2 size={14} color="var(--accent)" style={{ flexShrink: 0 }} />
+                        <FileCode2 size={14} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {file.name}
-                          {isDirty ? ' •' : ''}
                         </span>
+                        {isDirty && <span className="tab-dirty-dot" title="Alterações não guardadas" />}
                         {isEntry && (
                           <span
                             title="Ficheiro principal"
@@ -352,22 +298,20 @@ export const SidebarExplorer: React.FC<Props> = ({
           </div>
         </div>
 
-        <div
-          style={{
-            borderTop: '1px solid var(--border-subtle)',
-            paddingTop: 10,
-            fontSize: 11.5,
-            color: 'var(--text-muted)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-          }}
-        >
-          <div style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+        <div className="sidebar-footer">
+          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 2 }}>
             {activeProject.project.name}.mukproj
           </div>
-          <div>Linguagem: {langProfile.name}</div>
-          <div>Dependências activas: {activeProject.project.dependencies.length}</div>
+          <div className="kv-list">
+            <div className="kv-row">
+              <span>Linguagem</span>
+              <strong>{langProfile.name}</strong>
+            </div>
+            <div className="kv-row">
+              <span>Dependências</span>
+              <strong>{activeProject.project.dependencies.length}</strong>
+            </div>
+          </div>
         </div>
       </div>
 

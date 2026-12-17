@@ -57,6 +57,7 @@ import { ContextMenu, type ContextMenuItem } from './components/ContextMenu';
 import { ExportModal } from './components/ExportModal';
 import { MenuBar, type MenuDefinition } from './components/MenuBar';
 import { MukandaCodeEditor, type MukandaEditorHandle } from './components/MukandaCodeEditor';
+import { NewFileDialog, NewProjectDialog } from './components/ProjectDialogs';
 import { SidebarExplorer } from './components/SidebarExplorer';
 import { SidebarLearn, type LearnTab } from './components/SidebarLearn';
 import { SidebarLexicon, SidebarLibraries } from './components/SidebarLexiconAndLibs';
@@ -66,6 +67,7 @@ import {
   translateExecutionStatus,
 } from './components/SidebarSearchAndDebug';
 import { SidebarSettings } from './components/SidebarSettings';
+import { SelectMenu } from './components/ui/Controls';
 import {
   deleteProjectOnServer,
   downloadTextFile,
@@ -127,6 +129,8 @@ export const App: React.FC = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [newProjDialogOpen, setNewProjDialogOpen] = useState(false);
+  const [newFileDialogOpen, setNewFileDialogOpen] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280
   );
@@ -361,18 +365,27 @@ export const App: React.FC = () => {
     setSnapshot(INITIAL_SNAPSHOT);
   };
 
-  const handleCreateProject = (name: string) => {
+  const handleCreateProject = (opts: {
+    name: string;
+    description?: string;
+    programmingLanguage?: ProgrammingLanguageId;
+    nationalLanguageId?: string;
+    variantId?: string;
+  }) => {
     const now = new Date().toISOString();
-    const cleanId = `proj-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString().slice(-4)}`;
+    const cleanId = `proj-${opts.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString().slice(-4)}`;
+    const natLangId = opts.nationalLanguageId ?? activePack.id;
+    const varId = opts.variantId ?? activeVariant.id;
+    const { variant: chosenVariant } = findVariant(packs, natLangId, varId);
     const newProj: MukProjFile = {
       format: 'mukproj',
       version: '1.0',
       id: cleanId,
-      name,
-      description: `Projecto ${name} na Kisonéku IDE`,
-      programmingLanguage: activeBundle?.project.programmingLanguage ?? 'python',
-      nationalLanguageId: activePack.id,
-      variantId: activeVariant.id,
+      name: opts.name,
+      description: opts.description ?? `Projecto ${opts.name} na Kisonéku IDE`,
+      programmingLanguage: opts.programmingLanguage ?? activeBundle?.project.programmingLanguage ?? 'python',
+      nationalLanguageId: natLangId,
+      variantId: varId,
       entryFile: 'principal.muk',
       dependencies: ['mukanda.matematica'],
       settings: {
@@ -391,7 +404,7 @@ export const App: React.FC = () => {
           path: 'principal.muk',
           name: 'principal.muk',
           updatedAt: now,
-          content: `mukanda "${name}"\n${getKeywordForConcept(activeVariant, 'OUTPUT')}("Olá mundo!")\n`,
+          content: `mukanda "${opts.name}"\n${getKeywordForConcept(chosenVariant, 'OUTPUT')}("Olá mundo!")\n`,
         },
       ],
     };
@@ -405,7 +418,7 @@ export const App: React.FC = () => {
     saveActiveProjectId(cleanId);
     setOpenTabs(['principal.muk']);
     setActiveFilePath('principal.muk');
-    showToast(`Projecto "${name}" criado.`);
+    showToast(`Projecto "${opts.name}" criado.`);
   };
 
   const handleDuplicateProject = (projectId: string) => {
@@ -844,15 +857,15 @@ export const App: React.FC = () => {
         items: [
           {
             id: 'new-file',
-            label: 'Novo separador (.muk)',
+            label: 'Novo ficheiro (.muk)...',
             icon: <FilePlus2 size={13} />,
-            onSelect: () => handleCreateFile(`ficheiro_${activeBundle.files.length + 1}.muk`),
+            onSelect: () => setNewFileDialogOpen(true),
           },
           {
             id: 'new-proj',
-            label: 'Novo projecto (.mukproj)',
+            label: 'Novo projecto (.mukproj)...',
             icon: <FolderPlus size={13} />,
-            onSelect: () => handleCreateProject(`Projecto_${projects.length + 1}`),
+            onSelect: () => setNewProjDialogOpen(true),
           },
           {
             id: 'open-disk',
@@ -1106,11 +1119,11 @@ export const App: React.FC = () => {
             activeFilePath={activeFile.path}
             dirtyFiles={dirtyFiles}
             onSelectProject={handleSelectProject}
-            onCreateProject={handleCreateProject}
+            onOpenNewProjectDialog={() => setNewProjDialogOpen(true)}
             onDuplicateProject={handleDuplicateProject}
             onDeleteProject={handleDeleteProject}
             onSelectFile={handleSelectFile}
-            onCreateFile={handleCreateFile}
+            onOpenNewFileDialog={() => setNewFileDialogOpen(true)}
             onRenameFile={handleRenameFile}
             onDuplicateFile={handleDuplicateFile}
             onDeleteFile={handleDeleteFile}
@@ -1551,84 +1564,88 @@ export const App: React.FC = () => {
   );
 
   const renderBrowserTabs = (compact = false) => (
-    <div className="browser-tabs">
-      {openTabs.map((tabPath) => {
-        const fileObj = activeBundle.files.find((f) => f.path === tabPath);
-        if (!fileObj) return null;
-        const isActive = tabPath === activeFile.path;
-        const isDirty = dirtyFiles.has(tabPath);
-        return (
-          <div
-            key={tabPath}
-            className={`browser-tab ${isActive ? 'active' : ''}`}
-            onClick={() => setActiveFilePath(tabPath)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setContextMenu({
-                x: e.clientX,
-                y: e.clientY,
-                items: [
-                  { id: 'tab-save', label: 'Guardar', icon: <Save size={13} />, onSelect: () => handleSaveFile(tabPath) },
-                  {
-                    id: 'tab-exp',
-                    label: 'Exportar...',
-                    icon: <FileOutput size={13} />,
-                    onSelect: () => {
-                      setActiveFilePath(tabPath);
-                      setExportOpen(true);
+    <div style={{ display: 'flex', alignItems: 'flex-end', flex: 1, minWidth: 0 }}>
+      <div className="browser-tabs">
+        {openTabs.map((tabPath) => {
+          const fileObj = activeBundle.files.find((f) => f.path === tabPath);
+          if (!fileObj) return null;
+          const isActive = tabPath === activeFile.path;
+          const isDirty = dirtyFiles.has(tabPath);
+          return (
+            <div
+              key={tabPath}
+              className={`browser-tab ${isActive ? 'active' : ''} ${isDirty ? 'dirty' : ''}`}
+              onClick={() => setActiveFilePath(tabPath)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setContextMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  items: [
+                    { id: 'tab-save', label: 'Guardar', icon: <Save size={13} />, onSelect: () => handleSaveFile(tabPath) },
+                    {
+                      id: 'tab-exp',
+                      label: 'Exportar...',
+                      icon: <FileOutput size={13} />,
+                      onSelect: () => {
+                        setActiveFilePath(tabPath);
+                        setExportOpen(true);
+                      },
                     },
-                  },
-                  {
-                    id: 'tab-close',
-                    label: 'Fechar separador',
-                    disabled: openTabs.length <= 1,
-                    separatorBefore: true,
-                    onSelect: () => {
+                    {
+                      id: 'tab-close',
+                      label: 'Fechar separador',
+                      disabled: openTabs.length <= 1,
+                      separatorBefore: true,
+                      onSelect: () => {
+                        const next = openTabs.filter((t) => t !== tabPath);
+                        setOpenTabs(next);
+                        if (activeFilePath === tabPath) setActiveFilePath(next[0]);
+                      },
+                    },
+                    {
+                      id: 'tab-close-others',
+                      label: 'Fechar outros separadores',
+                      disabled: openTabs.length <= 1,
+                      onSelect: () => {
+                        setOpenTabs([tabPath]);
+                        setActiveFilePath(tabPath);
+                      },
+                    },
+                  ],
+                });
+              }}
+            >
+              <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+              <span className="browser-tab-title">{fileObj.name}</span>
+              <span className="tab-status-slot">
+                {isDirty && <span className="tab-dirty-dot" title="Alterações por guardar" />}
+                {openTabs.length > 1 && (
+                  <button
+                    type="button"
+                    className="tab-close-btn"
+                    title="Fechar separador"
+                    onClick={(e) => {
+                      e.stopPropagation();
                       const next = openTabs.filter((t) => t !== tabPath);
                       setOpenTabs(next);
                       if (activeFilePath === tabPath) setActiveFilePath(next[0]);
-                    },
-                  },
-                  {
-                    id: 'tab-close-others',
-                    label: 'Fechar outros separadores',
-                    disabled: openTabs.length <= 1,
-                    onSelect: () => {
-                      setOpenTabs([tabPath]);
-                      setActiveFilePath(tabPath);
-                    },
-                  },
-                ],
-              });
-            }}
-          >
-            <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {fileObj.name}
-              {isDirty ? ' •' : ''}
-            </span>
-            {openTabs.length > 1 && (
-              <button
-                className="tab-close"
-                title="Fechar separador"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const next = openTabs.filter((t) => t !== tabPath);
-                  setOpenTabs(next);
-                  if (activeFilePath === tabPath) setActiveFilePath(next[0]);
-                }}
-              >
-                <X size={11} />
-              </button>
-            )}
-          </div>
-        );
-      })}
+                    }}
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
       {!compact && (
         <button
+          type="button"
           className="browser-tab-new"
           title="Novo ficheiro (.muk)"
-          onClick={() => handleCreateFile(`ficheiro_${activeBundle.files.length + 1}.muk`)}
+          onClick={() => setNewFileDialogOpen(true)}
         >
           <Plus size={14} />
         </button>
@@ -1769,34 +1786,39 @@ export const App: React.FC = () => {
               background: 'var(--bg-canvas)',
             }}
           >
-            <select
-              className="select-control"
-              style={{ flex: 1 }}
-              value={activeBundle.project.programmingLanguage}
-              onChange={(e) => handleProgrammingLanguageChange(e.target.value as ProgrammingLanguageId)}
-            >
-              <option value="visualg">VisuAlg</option>
-              <option value="portugol">Portugol Studio</option>
-              <option value="python">Python</option>
-              <option value="csharp">C#</option>
-            </select>
-            <select
-              className="select-control"
-              style={{ flex: 1.3 }}
-              value={`${activePack.id}::${activeVariant.id}`}
-              onChange={(e) => {
-                const [pId, vId] = e.target.value.split('::');
-                handleSelectPackVariant(pId, vId);
-              }}
-            >
-              {packs.map((p) =>
-                p.variants.map((v) => (
-                  <option key={`${p.id}::${v.id}`} value={`${p.id}::${v.id}`}>
-                    {p.name} ({v.region})
-                  </option>
-                ))
-              )}
-            </select>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <SelectMenu<ProgrammingLanguageId>
+                compact
+                value={activeBundle.project.programmingLanguage}
+                onChange={handleProgrammingLanguageChange}
+                ariaLabel="Linguagem de programação alvo"
+                options={[
+                  { value: 'visualg', label: 'VisuAlg' },
+                  { value: 'portugol', label: 'Portugol Studio' },
+                  { value: 'python', label: 'Python' },
+                  { value: 'csharp', label: 'C#' },
+                ]}
+              />
+            </div>
+            <div style={{ flex: 1.35, minWidth: 0 }}>
+              <SelectMenu
+                compact
+                align="right"
+                value={`${activePack.id}::${activeVariant.id}`}
+                onChange={(val) => {
+                  const [pId, vId] = val.split('::');
+                  handleSelectPackVariant(pId, vId);
+                }}
+                ariaLabel="Língua nacional e variante"
+                options={packs.flatMap((p) =>
+                  p.variants.map((v) => ({
+                    value: `${p.id}::${v.id}`,
+                    label: `${p.name} (${v.region})`,
+                    sublabel: v.name,
+                  }))
+                )}
+              />
+            </div>
           </div>
         </header>
 
@@ -1905,6 +1927,25 @@ export const App: React.FC = () => {
           hostInfo={hostInfo}
           onClose={() => setExportOpen(false)}
         />
+
+        <NewProjectDialog
+          open={newProjDialogOpen}
+          defaultProgLang={activeBundle.project.programmingLanguage}
+          defaultNationalLangId={activePack.id}
+          defaultVariantId={activeVariant.id}
+          packs={packs}
+          onClose={() => setNewProjDialogOpen(false)}
+          onCreate={handleCreateProject}
+        />
+
+        <NewFileDialog
+          open={newFileDialogOpen}
+          existingNames={activeBundle.files.map((f) => f.name)}
+          onClose={() => setNewFileDialogOpen(false)}
+          onCreate={handleCreateFile}
+        />
+
+        {statusBanner && <div className="toast-banner">{statusBanner}</div>}
       </div>
     );
 
@@ -1985,13 +2026,11 @@ export const App: React.FC = () => {
         <div className="omnibar-row">
           <div className="omnibar-nav">
             <button
-              className="btn btn-ghost"
-              style={{ height: 28, padding: '0 8px', fontSize: 12 }}
+              className="btn btn-ghost btn-icon"
               onClick={() => openSidebarPanel('explorer')}
-              title="Mudar de projecto"
+              title={`Projecto activo: ${activeBundle.project.name}`}
             >
-              <FolderOpen size={14} color="var(--text-muted)" />
-              <span>{activeBundle.project.name}</span>
+              <FolderOpen size={15} color="var(--text-muted)" />
             </button>
           </div>
 
@@ -2006,7 +2045,9 @@ export const App: React.FC = () => {
                 setPaletteQuery('');
               }}
             >
-              <span style={{ color: 'var(--text-muted)' }}>{activeBundle.project.name} /</span>
+              <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                {activeBundle.project.name} /
+              </span>
               <span className="omnibox-path-file">{activeFile.name}</span>
             </button>
 
@@ -2037,43 +2078,39 @@ export const App: React.FC = () => {
                 <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
                   Configuração do Projecto
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Linguagem de programação alvo
-                  </label>
-                  <select
-                    className="select-control"
+                <div className="form-field">
+                  <label className="form-label">Linguagem de programação alvo</label>
+                  <SelectMenu<ProgrammingLanguageId>
                     value={activeBundle.project.programmingLanguage}
-                    onChange={(e) => handleProgrammingLanguageChange(e.target.value as ProgrammingLanguageId)}
-                  >
-                    <option value="visualg">VisuAlg</option>
-                    <option value="portugol">Portugol Studio</option>
-                    <option value="python">Python</option>
-                    <option value="csharp">C#</option>
-                  </select>
+                    onChange={handleProgrammingLanguageChange}
+                    ariaLabel="Linguagem de programação alvo"
+                    options={[
+                      { value: 'visualg', label: 'VisuAlg' },
+                      { value: 'portugol', label: 'Portugol Studio' },
+                      { value: 'python', label: 'Python' },
+                      { value: 'csharp', label: 'C#' },
+                    ]}
+                  />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Língua nacional e variante linguística
-                  </label>
-                  <select
-                    className="select-control"
+                <div className="form-field">
+                  <label className="form-label">Língua nacional e variante</label>
+                  <SelectMenu
                     value={`${activePack.id}::${activeVariant.id}`}
-                    onChange={(e) => {
-                      const [pId, vId] = e.target.value.split('::');
+                    onChange={(val) => {
+                      const [pId, vId] = val.split('::');
                       handleSelectPackVariant(pId, vId);
                     }}
-                  >
-                    {packs.map((p) =>
-                      p.variants.map((v) => (
-                        <option key={`${p.id}::${v.id}`} value={`${p.id}::${v.id}`}>
-                          {v.name}
-                        </option>
-                      ))
+                    ariaLabel="Língua nacional e variante"
+                    options={packs.flatMap((p) =>
+                      p.variants.map((v) => ({
+                        value: `${p.id}::${v.id}`,
+                        label: `${p.name} — ${v.region}`,
+                        sublabel: v.name,
+                      }))
                     )}
-                  </select>
+                  />
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                   {langProfile.shortDesc}
                 </div>
               </div>
@@ -2168,13 +2205,19 @@ export const App: React.FC = () => {
                       className={`dock-tab-btn ${bottomTab === 'problems' ? 'active' : ''}`}
                       onClick={() => setBottomTab('problems')}
                     >
-                      <AlertTriangle size={13} /> Problemas ({errorCount + warnCount})
+                      <AlertTriangle size={13} /> Problemas
+                      <span className={`dock-badge ${errorCount > 0 ? 'err' : ''}`}>
+                        {errorCount + warnCount}
+                      </span>
                     </button>
                     <button
                       className={`dock-tab-btn ${bottomTab === 'inspector' ? 'active' : ''}`}
                       onClick={() => setBottomTab('inspector')}
                     >
                       <Bug size={13} /> Inspector
+                      {snapshot.variables.length > 0 && (
+                        <span className="dock-badge">{snapshot.variables.length}</span>
+                      )}
                     </button>
                     <button
                       className={`dock-tab-btn ${bottomTab === 'history' ? 'active' : ''}`}
@@ -2183,10 +2226,7 @@ export const App: React.FC = () => {
                       <History size={13} /> Histórico
                     </button>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {statusBanner ?? ''}
-                    </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button
                       className="tab-close"
                       title="Recolher painel inferior (Ctrl+J)"
@@ -2234,17 +2274,17 @@ export const App: React.FC = () => {
         </div>
 
         <div className="statusbar-group">
-          <span>{activeVariant.name}</span>
+          <span>{activePack.name} · {activeVariant.region}</span>
           <span>
             Lin {cursorPos.line}, Col {cursorPos.col}
           </span>
-          <span>Fonte {prefs.fontSize}px</span>
+          <span>{prefs.fontSize}px</span>
           <span>
             {hostInfo.isTauri
-              ? 'Aplicação nativa Tauri 2'
+              ? 'Tauri 2'
               : hostInfo.serverOnline
-                ? 'Disco local activo'
-                : 'Modo autónomo'}
+                ? 'Disco local'
+                : 'Autónomo'}
           </span>
         </div>
       </footer>
@@ -2264,6 +2304,8 @@ export const App: React.FC = () => {
       {paletteOpen && (
         <div className="modal-backdrop" onClick={() => setPaletteOpen(false)}>
           <div
+            role="dialog"
+            aria-modal="true"
             className="modal-panel"
             style={{ maxWidth: 480, marginBottom: '20vh' }}
             onClick={(e) => e.stopPropagation()}
@@ -2274,6 +2316,9 @@ export const App: React.FC = () => {
                 placeholder="Ir para ficheiro no projecto..."
                 value={paletteQuery}
                 onChange={(e) => setPaletteQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setPaletteOpen(false);
+                }}
                 autoFocus
               />
             </div>
@@ -2308,7 +2353,7 @@ export const App: React.FC = () => {
 
       {aboutOpen && (
         <div className="modal-backdrop" onClick={() => setAboutOpen(false)}>
-          <div className="modal-panel" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" className="modal-panel" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <span>Sobre a Kisonéku IDE</span>
               <button className="tab-close" onClick={() => setAboutOpen(false)}>
@@ -2334,6 +2379,25 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      <NewProjectDialog
+        open={newProjDialogOpen}
+        defaultProgLang={activeBundle.project.programmingLanguage}
+        defaultNationalLangId={activePack.id}
+        defaultVariantId={activeVariant.id}
+        packs={packs}
+        onClose={() => setNewProjDialogOpen(false)}
+        onCreate={handleCreateProject}
+      />
+
+      <NewFileDialog
+        open={newFileDialogOpen}
+        existingNames={activeBundle.files.map((f) => f.name)}
+        onClose={() => setNewFileDialogOpen(false)}
+        onCreate={handleCreateFile}
+      />
+
+      {statusBanner && <div className="toast-banner">{statusBanner}</div>}
 
       {contextMenu && (
         <ContextMenu

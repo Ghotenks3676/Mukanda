@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Bug, CornerDownRight, Play, Search, SkipForward, Square, Trash2 } from 'lucide-react';
 import { formatRuntimeValue } from '@mukanda/core';
 import type { ExecutionSnapshot, ExecutionStatus, MukCodeFile } from '@mukanda/core';
+import { ToggleSwitch } from './ui/Controls';
 
 export function translateExecutionStatus(status: ExecutionStatus): string {
   switch (status) {
@@ -65,28 +66,25 @@ export const SidebarSearch: React.FC<SearchProps> = ({ files, onJumpToMatch }) =
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--text-muted)' }}>
-            <input
-              type="checkbox"
-              checked={caseSensitive}
-              onChange={(e) => setCaseSensitive(e.target.checked)}
-            />
-            Distinguir maiúsculas e minúsculas
-          </label>
+          <ToggleSwitch
+            checked={caseSensitive}
+            onChange={setCaseSensitive}
+            label="Distinguir maiúsculas"
+          />
         </div>
 
-        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '0 2px' }}>
           {query.trim()
             ? `${matches.length} correspondência(s) em ${files.length} ficheiro(s)`
             : 'Escreva um termo para pesquisar em todo o projecto.'}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {matches.slice(0, 100).map((m, idx) => (
             <button
               key={`${m.filePath}-${m.line}-${idx}`}
               className="clean-item"
-              style={{ textAlign: 'left', cursor: 'pointer', border: 'none' }}
+              style={{ textAlign: 'left', cursor: 'pointer', border: 'none', borderBottom: '1px solid var(--border-hairline)' }}
               onClick={() => onJumpToMatch(m.filePath, m.line)}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--accent)' }}>
@@ -136,25 +134,37 @@ export const SidebarDebug: React.FC<DebugProps> = ({
       <div className="sidebar-content">
         <div className="panel-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Estado actual</span>
+            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Estado actual</span>
             <span className="pill">{translateExecutionStatus(snapshot.status)}</span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            <button className="btn btn-primary" onClick={onRun}>
+            <button className="btn btn-sm btn-primary" onClick={onRun}>
               <Play size={12} /> {snapshot.status === 'paused' ? 'Continuar' : 'Executar'}
             </button>
-            <button className="btn" onClick={onStepOver} title="Avançar uma linha">
+            <button className="btn btn-sm" onClick={onStepOver} title="Avançar uma linha">
               <SkipForward size={12} /> Passo
             </button>
-            <button className="btn" onClick={onStepInto} title="Entrar na função">
+            <button className="btn btn-sm" onClick={onStepInto} title="Entrar na função">
               <CornerDownRight size={12} /> Entrar
             </button>
-            <button className="btn" style={{ color: 'var(--status-err)' }} onClick={onStop}>
+            <button
+              className="btn btn-sm"
+              style={{ color: 'var(--status-err)' }}
+              disabled={snapshot.status === 'idle'}
+              onClick={onStop}
+            >
               <Square size={12} /> Parar
             </button>
           </div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            Linha actual: {snapshot.currentLine ?? '—'} · Passos: {snapshot.stepsExecuted}
+          <div className="kv-list">
+            <div className="kv-row" style={{ fontSize: 11.5 }}>
+              <span>Linha actual</span>
+              <strong>{snapshot.currentLine ?? '—'}</strong>
+            </div>
+            <div className="kv-row" style={{ fontSize: 11.5 }}>
+              <span>Passos executados</span>
+              <strong>{snapshot.stepsExecuted}</strong>
+            </div>
           </div>
         </div>
 
@@ -177,8 +187,8 @@ export const SidebarDebug: React.FC<DebugProps> = ({
                     gap: 8,
                     fontFamily: 'var(--font-mono)',
                     fontSize: 11.5,
-                    borderBottom: i < snapshot.variables.length - 1 ? '1px solid var(--border-subtle)' : 'none',
-                    paddingBottom: i < snapshot.variables.length - 1 ? 4 : 0,
+                    borderBottom: i < snapshot.variables.length - 1 ? '1px solid var(--border-hairline)' : 'none',
+                    paddingBottom: i < snapshot.variables.length - 1 ? 5 : 0,
                   }}
                 >
                   <span style={{ color: 'var(--accent)' }}>
@@ -206,7 +216,7 @@ export const SidebarDebug: React.FC<DebugProps> = ({
               <button
                 key={`${frame.name}-${i}`}
                 className="file-row"
-                style={{ border: 'none', background: 'transparent', width: '100%' }}
+                style={{ border: 'none', width: '100%' }}
                 onClick={() => onJumpToLine(frame.line)}
               >
                 <span>{frame.name === 'principal' ? 'Programa principal' : frame.name}</span>

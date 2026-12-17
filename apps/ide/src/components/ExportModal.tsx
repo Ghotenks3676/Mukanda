@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Copy, Download, FileOutput, Hammer, X } from 'lucide-react';
 import { exportToLanguage, parseSource } from '@mukanda/core';
 import type { NationalLanguageVariant, ProgrammingLanguageId } from '@mukanda/core';
@@ -8,6 +8,7 @@ import {
   verifyCSharpNative,
 } from '../services/workspaceStorage';
 import type { HostToolchainInfo } from '../types/ide';
+import { SelectMenu } from './ui/Controls';
 
 interface Props {
   open: boolean;
@@ -41,6 +42,22 @@ export const ExportModal: React.FC<Props> = ({
     message: null,
     ok: null,
   });
+
+  useEffect(() => {
+    if (open) {
+      setTarget(defaultTarget);
+      setDotnetCheck({ loading: false, message: null, ok: null });
+    }
+  }, [open, defaultTarget]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const exportPreview = useMemo(() => {
     const { ast, diagnostics } = parseSource(sourceCode, variant, target, dependencies);
@@ -91,35 +108,35 @@ export const ExportModal: React.FC<Props> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileOutput size={16} color="var(--accent)" />
             Exportar Programa (Pré-visualização)
           </span>
-          <button className="tab-close" onClick={onClose}>
+          <button className="tab-close" onClick={onClose} aria-label="Fechar">
             <X size={16} />
           </button>
         </div>
 
         <div className="modal-body">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Linguagem de destino:</span>
-              <select
-                className="select-control"
-                style={{ width: 190 }}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 260 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Destino:</span>
+              <SelectMenu<ProgrammingLanguageId>
                 value={target}
-                onChange={(e) => {
-                  setTarget(e.target.value as ProgrammingLanguageId);
+                onChange={(val) => {
+                  setTarget(val);
                   setDotnetCheck({ loading: false, message: null, ok: null });
                 }}
-              >
-                <option value="python">Python (.py)</option>
-                <option value="csharp">C# (.cs)</option>
-                <option value="visualg">VisuAlg (.alg)</option>
-                <option value="portugol">Portugol Studio (.por)</option>
-              </select>
+                ariaLabel="Linguagem de destino"
+                options={[
+                  { value: 'python', label: 'Python (.py)' },
+                  { value: 'csharp', label: 'C# (.cs)' },
+                  { value: 'visualg', label: 'VisuAlg (.alg)' },
+                  { value: 'portugol', label: 'Portugol Studio (.por)' },
+                ]}
+              />
             </div>
             <span className="pill">
               Original preservado: <strong>{sourceFileName}</strong>
@@ -127,17 +144,15 @@ export const ExportModal: React.FC<Props> = ({
           </div>
 
           {exportPreview.errors.length > 0 && (
-            <div className="panel-card" style={{ borderColor: 'var(--status-err)' }}>
-              <div style={{ fontSize: 12, color: 'var(--status-err)', fontWeight: 600 }}>
-                Existem {exportPreview.errors.length} erro(s) de sintaxe no ficheiro original. A exportação pode ficar incompleta.
-              </div>
+            <div className="notice-banner err">
+              Existem {exportPreview.errors.length} erro(s) de sintaxe no ficheiro original. A exportação pode ficar incompleta.
             </div>
           )}
 
           {exportPreview.result.warnings.length > 0 && (
-            <div className="panel-card" style={{ borderColor: 'var(--status-warn)' }}>
+            <div className="notice-banner warn">
               {exportPreview.result.warnings.map((w, i) => (
-                <div key={i} style={{ fontSize: 11.5, color: 'var(--status-warn)', display: 'flex', gap: 6, alignItems: 'center' }}>
+                <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <AlertTriangle size={13} /> {w}
                 </div>
               ))}
@@ -153,18 +168,8 @@ export const ExportModal: React.FC<Props> = ({
           </pre>
 
           {dotnetCheck.message && (
-            <div
-              className="panel-card"
-              style={{
-                borderColor:
-                  dotnetCheck.ok === true
-                    ? 'var(--status-ok)'
-                    : dotnetCheck.ok === false
-                      ? 'var(--status-err)'
-                      : 'var(--border-subtle)',
-              }}
-            >
-              <div style={{ fontSize: 12 }}>{dotnetCheck.message}</div>
+            <div className={`notice-banner ${dotnetCheck.ok === true ? 'ok' : dotnetCheck.ok === false ? 'err' : ''}`}>
+              {dotnetCheck.message}
             </div>
           )}
         </div>
