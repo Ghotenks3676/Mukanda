@@ -14,6 +14,7 @@ interface Props {
   open: boolean;
   sourceCode: string;
   sourceFileName: string;
+  sourceLanguage?: ProgrammingLanguageId;
   defaultTarget: ProgrammingLanguageId;
   variant: NationalLanguageVariant;
   dependencies: string[];
@@ -25,6 +26,7 @@ export const ExportModal: React.FC<Props> = ({
   open,
   sourceCode,
   sourceFileName,
+  sourceLanguage,
   defaultTarget,
   variant,
   dependencies,
@@ -60,11 +62,12 @@ export const ExportModal: React.FC<Props> = ({
   }, [open, onClose]);
 
   const exportPreview = useMemo(() => {
-    const { ast, diagnostics } = parseSource(sourceCode, variant, target, dependencies);
+    const parseLang = sourceLanguage ?? defaultTarget;
+    const { ast, diagnostics } = parseSource(sourceCode, variant, parseLang, dependencies);
     const result = exportToLanguage(ast, target, sourceFileName);
     const errors = diagnostics.filter((d) => d.severity === 'error');
     return { result, errors };
-  }, [sourceCode, variant, target, dependencies, sourceFileName]);
+  }, [sourceCode, variant, sourceLanguage, defaultTarget, target, dependencies, sourceFileName]);
 
   if (!open) return null;
 

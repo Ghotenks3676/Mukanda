@@ -37,12 +37,16 @@ import {
 } from 'lucide-react';
 import {
   MukandaVM,
+  convertSourceToTarget,
   findVariant,
   formatMukandaCode,
   formatRuntimeValue,
+  generateMinimalStarterCode,
+  generateStarterCode,
   getKeywordForConcept,
   getLanguageProfile,
   parseSource,
+  validateForProfile,
 } from '@mukanda/core';
 import type {
   CodeExample,
@@ -54,10 +58,12 @@ import type {
   ProgrammingLanguageId,
 } from '@mukanda/core';
 import { ContextMenu, type ContextMenuItem } from './components/ContextMenu';
+import { EmptyEditorState } from './components/EmptyEditorState';
 import { ExportModal } from './components/ExportModal';
 import { MenuBar, type MenuDefinition } from './components/MenuBar';
 import { MukandaCodeEditor, type MukandaEditorHandle } from './components/MukandaCodeEditor';
 import { NewFileDialog, NewProjectDialog } from './components/ProjectDialogs';
+import { SettingsEditorTab } from './components/SettingsEditorTab';
 import { SidebarExplorer } from './components/SidebarExplorer';
 import { SidebarLearn, type LearnTab } from './components/SidebarLearn';
 import { SidebarLexicon, SidebarLibraries } from './components/SidebarLexiconAndLibs';
@@ -67,24 +73,40 @@ import {
   translateExecutionStatus,
 } from './components/SidebarSearchAndDebug';
 import { SidebarSettings } from './components/SidebarSettings';
+import { WelcomeTab } from './components/WelcomeTab';
 import { SelectMenu } from './components/ui/Controls';
 import {
+  DEFAULT_PREFS,
+  DEFAULT_PROGRESS,
+  createSubfolderOnDevice,
+  createWorkspaceOnDisk,
+  deleteEntryOnDevice,
   deleteProjectOnServer,
   downloadTextFile,
+  isTauriRuntime,
   loadActiveProjectId,
   loadHistory,
   loadLexicons,
   loadPrefs,
   loadProgress,
   loadProjects,
+  loadRecentWorkspaces,
+  openDirectoryAtPath,
   persistProjectsLocal,
+  pickDirectoryBrowser,
+  pickFolderNative,
   probeHostServer,
+  recordRecentWorkspace,
+  removeRecentWorkspace,
+  renameEntryOnDevice,
   saveActiveProjectId,
+  saveFileToDevice,
   saveHistory,
   saveLexicons,
   savePrefs,
   saveProgress,
   saveProjectToServer,
+  supportsBrowserDirPicker,
 } from './services/workspaceStorage';
 import type {
   ActivityViewId,
@@ -94,7 +116,11 @@ import type {
   IdePreferences,
   LearningProgress,
   ProjectBundle,
+  RecentWorkspaceEntry,
 } from './types/ide';
+
+const WELCOME_TAB = '__welcome__';
+const SETTINGS_TAB = '__settings__';
 
 const INITIAL_SNAPSHOT: ExecutionSnapshot = {
   status: 'idle',
@@ -113,11 +139,22 @@ export const App: React.FC = () => {
   const [progress, setProgress] = useState<LearningProgress>(() => loadProgress());
   const [historyEntries, setHistoryEntries] = useState<FileHistoryEntry[]>(() => loadHistory());
   const [projects, setProjects] = useState<ProjectBundle[]>([]);
+  const [recents, setRecents] = useState<RecentWorkspaceEntry[]>(() => loadRecentWorkspaces());
   const [activeProjectId, setActiveProjectId] = useState<string>('');
-  const [openTabs, setOpenTabs] = useState<string[]>([]);
-  const [activeFilePath, setActiveFilePath] = useState<string>('');
+  const [openTabs, setOpenTabs] = useState<string[]>(() =>
+    loadPrefs().showWelcomeOnStartup !== false ? [WELCOME_TAB] : []
+  );
+  const [activeFilePath, setActiveFilePath] = useState<string>(() =>
+    loadPrefs().showWelcomeOnStartup !== false ? WELCOME_TAB : ''
+  );
+  const [defaultLang, setDefaultLang] = useState<ProgrammingLanguageId>('python');
+  const [defaultNatLang, setDefaultNatLang] = useState<{ packId: string; variantId: string }>({
+    packId: 'kimbundu',
+    variantId: 'kimbundu-luanda',
+  });
   const [dirtyFiles, setDirtyFiles] = useState<Set<string>>(new Set());
   const [breakpointsByFile, setBreakpointsByFile] = useState<Record<string, number[]>>({});
+  const [ready, setReady] = useState(false);
 
   const [activityView, setActivityView] = useState<ActivityViewId>('explorer');
   const [learnSubTab, setLearnSubTab] = useState<LearnTab>('examples');
@@ -191,14 +228,20 @@ export const App: React.FC = () => {
       if (!mounted) return;
       setProjects(loaded);
       const savedActive = loadActiveProjectId();
-      const targetProj = loaded.find((p) => p.project.id === savedActive) ?? loaded[0];
-      setActiveProjectId(targetProj.project.id);
-      const entry =
-        targetProj.files.find((f) => f.path === targetProj.project.entryFile) ?? targetProj.files[0];
-      if (entry) {
-        setOpenTabs([entry.path]);
-        setActiveFilePath(entry.path);
+      const targetProj = savedActive ? loaded.find((p) => p.project.id === savedActive) : undefined;
+      if (targetProj) {
+        setActiveProjectId(targetProj.project.id);
+        const entry =
+          targetProj.files.find((f) => f.path === targetProj.project.entryFile) ?? targetProj.files[0];
+        if (entry) {
+          setOpenTabs([entry.path]);
+          setActiveFilePath(entry.path);
+        } else if (loadPrefs().showWelcomeOnStartup !== false) {
+          setOpenTabs([WELCOME_TAB]);
+          setActiveFilePath(WELCOME_TAB);
+        }
       }
+      setReady(true);
     })();
     return () => {
       mounted = false;
@@ -213,31 +256,49 @@ export const App: React.FC = () => {
   }, [prefs.platformMode, viewportWidth]);
 
   const activeBundle = useMemo(
-    () => projects.find((p) => p.project.id === activeProjectId) ?? projects[0],
+    () => (activeProjectId ? projects.find((p) => p.project.id === activeProjectId) ?? null : null),
     [projects, activeProjectId]
   );
 
-  const activeFile = useMemo(
-    () => activeBundle?.files.find((f) => f.path === activeFilePath) ?? activeBundle?.files[0],
+  const activeCodeFile = useMemo(
+    () =>
+      activeFilePath && activeFilePath !== WELCOME_TAB && activeFilePath !== SETTINGS_TAB
+        ? activeBundle?.files.find((f) => f.path === activeFilePath) ?? null
+        : null,
     [activeBundle, activeFilePath]
   );
 
+  // Alias preserved for existing handlers while supporting Welcome/Settings tabs safely
+  const activeFile = activeCodeFile;
+
   const { pack: activePack, variant: activeVariant } = useMemo(() => {
-    if (!activeBundle) return findVariant(packs, 'kimbundu', 'kimbundu-luanda');
+    if (!activeBundle) {
+      return findVariant(packs, defaultNatLang.packId, defaultNatLang.variantId);
+    }
     return findVariant(packs, activeBundle.project.nationalLanguageId, activeBundle.project.variantId);
-  }, [packs, activeBundle]);
+  }, [packs, activeBundle, defaultNatLang]);
+
+  const activeProgLang: ProgrammingLanguageId =
+    activeBundle?.project.programmingLanguage ?? defaultLang;
 
   const parseOutput = useMemo(() => {
     if (!activeFile || !activeBundle) {
       return { ast: { programName: null, imports: [], statements: [] }, diagnostics: [] as Diagnostic[], tokens: [] };
     }
-    return parseSource(
+    const res = validateForProfile(
       activeFile.content,
-      activeVariant,
       activeBundle.project.programmingLanguage,
-      activeBundle.project.dependencies
+      activeBundle.project.nationalLanguageId,
+      activeBundle.project.variantId,
+      activeBundle.project.dependencies,
+      packs
     );
-  }, [activeFile, activeBundle, activeVariant]);
+    return {
+      ast: res.program ?? { programName: null, imports: [], statements: [] },
+      diagnostics: res.diagnostics,
+      tokens: res.tokens,
+    };
+  }, [activeFile, activeBundle, packs]);
 
   const allDiagnostics = useMemo(() => {
     const list = [...parseOutput.diagnostics];
@@ -300,24 +361,40 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'b') {
         e.preventDefault();
         setPrefs((p) => {
           const next = { ...p, sidebarOpen: !p.sidebarOpen };
           savePrefs(next);
           return next;
         });
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+      } else if (mod && key === 'j') {
         e.preventDefault();
         setPrefs((p) => {
           const next = { ...p, bottomOpen: !p.bottomOpen };
           savePrefs(next);
           return next;
         });
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      } else if (mod && e.shiftKey && key === 'p') {
+        e.preventDefault();
+        setPaletteOpen(true);
+        setPaletteQuery('>');
+      } else if (mod && (key === 'k' || key === 'p')) {
         e.preventDefault();
         setPaletteOpen((v) => !v);
         setPaletteQuery('');
+      } else if (mod && key === ',') {
+        e.preventDefault();
+        setOpenTabs((prev) => (prev.includes(SETTINGS_TAB) ? prev : [...prev, SETTINGS_TAB]));
+        setActiveFilePath(SETTINGS_TAB);
+      } else if (mod && key === 'n') {
+        e.preventDefault();
+        setNewFileDialogOpen(true);
+      } else if (mod && key === 'o') {
+        e.preventDefault();
+        fileUploadRef.current?.click();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -353,6 +430,130 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const openSettingsTab = useCallback(() => {
+    setOpenTabs((prev) => (prev.includes(SETTINGS_TAB) ? prev : [...prev, SETTINGS_TAB]));
+    setActiveFilePath(SETTINGS_TAB);
+    if (isAndroidLayout) setAndroidPane('extra');
+  }, [isAndroidLayout]);
+
+  const openWelcomeTab = useCallback(() => {
+    setOpenTabs((prev) => (prev.includes(WELCOME_TAB) ? prev : [...prev, WELCOME_TAB]));
+    setActiveFilePath(WELCOME_TAB);
+  }, []);
+
+  const closeTab = useCallback(
+    (tabPath: string) => {
+      setOpenTabs((prev) => {
+        const next = prev.filter((t) => t !== tabPath);
+        if (activeFilePath === tabPath) {
+          setActiveFilePath(next[next.length - 1] ?? '');
+        }
+        return next;
+      });
+    },
+    [activeFilePath]
+  );
+
+  const registerOpenedBundle = useCallback(
+    (bundle: ProjectBundle) => {
+      setProjects((prev) => {
+        const exists = prev.some((p) => p.project.id === bundle.project.id);
+        const next = exists
+          ? prev.map((p) => (p.project.id === bundle.project.id ? bundle : p))
+          : [...prev, bundle];
+        persistProjectsLocal(next);
+        return next;
+      });
+      setActiveProjectId(bundle.project.id);
+      saveActiveProjectId(bundle.project.id);
+      const entry =
+        bundle.files.find((f) => f.path === bundle.project.entryFile) ?? bundle.files[0];
+      if (entry) {
+        setOpenTabs([entry.path]);
+        setActiveFilePath(entry.path);
+      } else {
+        setOpenTabs([]);
+        setActiveFilePath('');
+      }
+      setActivityView('explorer');
+      if (!prefs.sidebarOpen) updatePrefs({ sidebarOpen: true });
+      const rec = recordRecentWorkspace({
+        id: bundle.project.id,
+        name: bundle.project.name,
+        path: bundle.rootPath ?? bundle.project.rootPath ?? `Armazenamento interno / ${bundle.project.name}`,
+        source: bundle.rootPath ? 'disk' : hostInfo.isTauri ? 'managed' : 'local',
+        lastOpenedAt: new Date().toISOString(),
+        programmingLanguage: bundle.project.programmingLanguage,
+      });
+      setRecents(rec);
+      vmRef.current = null;
+      setSnapshot(INITIAL_SNAPSHOT);
+    },
+    [hostInfo.isTauri, prefs.sidebarOpen, updatePrefs]
+  );
+
+  const handleOpenFolder = useCallback(async () => {
+    try {
+      if (isTauriRuntime()) {
+        const pickedPath = await pickFolderNative('Abrir Pasta de Projecto');
+        if (!pickedPath) return;
+        const bundle = await openDirectoryAtPath(pickedPath, true);
+        registerOpenedBundle(bundle);
+        showToast(`Pasta "${bundle.project.name}" aberta.`);
+        return;
+      }
+      if (supportsBrowserDirPicker()) {
+        const bundle = await pickDirectoryBrowser();
+        if (!bundle) return;
+        registerOpenedBundle(bundle);
+        showToast(`Pasta "${bundle.project.name}" aberta.`);
+        return;
+      }
+      fileUploadRef.current?.click();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      showToast(`Não foi possível abrir a pasta: ${String(err)}`);
+    }
+  }, [registerOpenedBundle, showToast]);
+
+  const handleOpenRecent = useCallback(
+    async (entry: RecentWorkspaceEntry) => {
+      const existing = projects.find((p) => p.project.id === entry.id);
+      if (existing && (!entry.path || entry.source !== 'disk')) {
+        handleSelectProject(existing.project.id);
+        return;
+      }
+      if (entry.source === 'disk' && (isTauriRuntime() || hostInfo.serverOnline)) {
+        try {
+          const bundle = await openDirectoryAtPath(entry.path, hostInfo.serverOnline);
+          registerOpenedBundle(bundle);
+          showToast(`Pasta "${bundle.project.name}" reaberta.`);
+          return;
+        } catch {
+          showToast(`Pasta não encontrada em "${entry.path}".`);
+          setRecents(removeRecentWorkspace(entry.id));
+          return;
+        }
+      }
+      if (existing) {
+        handleSelectProject(existing.project.id);
+      } else {
+        showToast('Reabra a pasta através do selector do dispositivo.');
+      }
+    },
+    [projects, hostInfo.serverOnline, registerOpenedBundle, showToast]
+  );
+
+  const handleCloseFolder = useCallback(() => {
+    setActiveProjectId('');
+    saveActiveProjectId(null);
+    setOpenTabs(prefs.showWelcomeOnStartup !== false ? [WELCOME_TAB] : []);
+    setActiveFilePath(prefs.showWelcomeOnStartup !== false ? WELCOME_TAB : '');
+    vmRef.current = null;
+    setSnapshot(INITIAL_SNAPSHOT);
+    showToast('Pasta fechada.');
+  }, [prefs.showWelcomeOnStartup, showToast]);
+
   const handleSelectProject = (projectId: string) => {
     const target = projects.find((p) => p.project.id === projectId);
     if (!target) return;
@@ -365,7 +566,7 @@ export const App: React.FC = () => {
     setSnapshot(INITIAL_SNAPSHOT);
   };
 
-  const handleCreateProject = (opts: {
+  const handleCreateProject = async (opts: {
     name: string;
     description?: string;
     programmingLanguage?: ProgrammingLanguageId;
@@ -373,20 +574,47 @@ export const App: React.FC = () => {
     variantId?: string;
   }) => {
     const now = new Date().toISOString();
-    const cleanId = `proj-${opts.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString().slice(-4)}`;
     const natLangId = opts.nationalLanguageId ?? activePack.id;
     const varId = opts.variantId ?? activeVariant.id;
     const { variant: chosenVariant } = findVariant(packs, natLangId, varId);
+    const chosenProgLang = opts.programmingLanguage ?? activeProgLang;
+    const starterContent = generateMinimalStarterCode(chosenProgLang, chosenVariant, opts.name);
+
+    // On Tauri desktop (Windows / Linux), ask where on disk to create the new folder!
+    if (isTauriRuntime() && hostInfo.platform !== 'android') {
+      try {
+        const parentPath = await pickFolderNative(`Escolher local para criar "${opts.name}"`);
+        if (!parentPath) return;
+        const bundle = await createWorkspaceOnDisk({
+          parentPath,
+          folderName: opts.name,
+          programmingLanguage: chosenProgLang,
+          nationalLanguageId: natLangId,
+          variantId: varId,
+          starterFileName: 'principal.muk',
+          starterContent,
+        });
+        registerOpenedBundle(bundle);
+        showToast(`Pasta "${opts.name}" criada em ${bundle.rootPath}.`);
+        return;
+      } catch (err) {
+        showToast(`Erro ao criar pasta no disco: ${String(err)}`);
+        return;
+      }
+    }
+
+    const cleanId = `proj-${opts.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString().slice(-4)}`;
     const newProj: MukProjFile = {
       format: 'mukproj',
       version: '1.0',
       id: cleanId,
       name: opts.name,
       description: opts.description ?? `Projecto ${opts.name} na Kisonéku IDE`,
-      programmingLanguage: opts.programmingLanguage ?? activeBundle?.project.programmingLanguage ?? 'python',
+      programmingLanguage: chosenProgLang,
       nationalLanguageId: natLangId,
       variantId: varId,
       entryFile: 'principal.muk',
+      folders: [],
       dependencies: ['mukanda.matematica'],
       settings: {
         fontSize: prefs.fontSize,
@@ -399,26 +627,19 @@ export const App: React.FC = () => {
     };
     const bundle: ProjectBundle = {
       project: newProj,
+      storageMode: hostInfo.isTauri ? 'managed' : 'local',
       files: [
         {
           path: 'principal.muk',
           name: 'principal.muk',
           updatedAt: now,
-          content: `mukanda "${opts.name}"\n${getKeywordForConcept(chosenVariant, 'OUTPUT')}("Olá mundo!")\n`,
+          content: starterContent,
         },
       ],
     };
-    setProjects((prev) => {
-      const next = [...prev, bundle];
-      persistProjectsLocal(next);
-      return next;
-    });
     if (hostInfo.serverOnline) void saveProjectToServer(bundle);
-    setActiveProjectId(cleanId);
-    saveActiveProjectId(cleanId);
-    setOpenTabs(['principal.muk']);
-    setActiveFilePath('principal.muk');
-    showToast(`Projecto "${opts.name}" criado.`);
+    registerOpenedBundle(bundle);
+    showToast(`Pasta "${opts.name}" criada.`);
   };
 
   const handleDuplicateProject = (projectId: string) => {
@@ -462,64 +683,180 @@ export const App: React.FC = () => {
     if (isAndroidLayout) setAndroidPane('editor');
   };
 
-  const handleCreateFile = (rawName: string) => {
+  const handleCreateFile = (rawName: string, parentFolder = '') => {
     if (!activeBundle) return;
-    const fileName = rawName.endsWith('.muk') ? rawName : `${rawName}.muk`;
-    if (activeBundle.files.some((f) => f.path === fileName)) {
-      showToast(`O ficheiro "${fileName}" já existe.`);
+    const cleanLeaf = rawName.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!cleanLeaf) return;
+    const withExt = cleanLeaf.endsWith('.muk') ? cleanLeaf : `${cleanLeaf}.muk`;
+    const fullPath = parentFolder ? `${parentFolder}/${withExt}` : withExt;
+    const leafName = fullPath.split('/').pop() ?? withExt;
+    if (activeBundle.files.some((f) => f.path === fullPath)) {
+      showToast(`O ficheiro "${fullPath}" já existe.`);
       return;
     }
+    const parentParts = fullPath.split('/').slice(0, -1);
+    const derivedFolders: string[] = [];
+    for (let i = 0; i < parentParts.length; i++) {
+      derivedFolders.push(parentParts.slice(0, i + 1).join('/'));
+    }
+    const nextFolders = Array.from(
+      new Set([...(activeBundle.project.folders ?? []), ...derivedFolders])
+    ).sort();
     const now = new Date().toISOString();
     const newFile: MukCodeFile = {
-      path: fileName,
-      name: fileName,
+      path: fullPath,
+      name: leafName,
       updatedAt: now,
-      content: `mukanda "${fileName.replace(/\.muk$/, '')}"\n`,
+      content: generateMinimalStarterCode(
+        activeBundle.project.programmingLanguage,
+        activeVariant,
+        leafName.replace(/\.muk$/, '')
+      ),
     };
-    updateProjectBundle({
+    const nextBundle: ProjectBundle = {
       ...activeBundle,
-      project: { ...activeBundle.project, updatedAt: now },
+      project: { ...activeBundle.project, folders: nextFolders, updatedAt: now },
       files: [...activeBundle.files, newFile],
-    });
-    handleSelectFile(fileName);
+    };
+    updateProjectBundle(nextBundle);
+    void saveFileToDevice(nextBundle, fullPath, newFile.content, hostInfo.serverOnline);
+    handleSelectFile(fullPath);
   };
 
-  const handleRenameFile = (oldPath: string, rawNewName: string) => {
+  const handleCreateFolder = (rawName: string, parentFolder = '') => {
     if (!activeBundle) return;
-    const newName = rawNewName.endsWith('.muk') ? rawNewName : `${rawNewName}.muk`;
-    if (activeBundle.files.some((f) => f.path === newName)) return;
+    const clean = rawName.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean) return;
+    const fullPath = parentFolder ? `${parentFolder}/${clean}` : clean;
+    const existing = activeBundle.project.folders ?? [];
+    if (existing.includes(fullPath)) {
+      showToast(`A pasta "${fullPath}" já existe.`);
+      return;
+    }
+    const parts = fullPath.split('/');
+    const toAdd: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      toAdd.push(parts.slice(0, i + 1).join('/'));
+    }
+    const nextFolders = Array.from(new Set([...existing, ...toAdd])).sort();
+    updateProjectBundle({
+      ...activeBundle,
+      project: { ...activeBundle.project, folders: nextFolders, updatedAt: new Date().toISOString() },
+    });
+    void createSubfolderOnDevice(activeBundle, fullPath, hostInfo.serverOnline);
+    showToast(`Pasta "${fullPath}" criada.`);
+  };
+
+  const handleRenameFolder = (oldPath: string, rawNewName: string) => {
+    if (!activeBundle) return;
+    const cleanLeaf = rawNewName.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!cleanLeaf) return;
+    const parent = oldPath.includes('/') ? oldPath.slice(0, oldPath.lastIndexOf('/')) : '';
+    const newPath = parent ? `${parent}/${cleanLeaf}` : cleanLeaf;
+    if (newPath === oldPath) return;
+    const existingFolders = activeBundle.project.folders ?? [];
+    if (existingFolders.includes(newPath)) {
+      showToast(`A pasta "${newPath}" já existe.`);
+      return;
+    }
+    const remap = (p: string) =>
+      p === oldPath ? newPath : p.startsWith(`${oldPath}/`) ? `${newPath}${p.slice(oldPath.length)}` : p;
     const now = new Date().toISOString();
     updateProjectBundle({
       ...activeBundle,
       project: {
         ...activeBundle.project,
-        entryFile: activeBundle.project.entryFile === oldPath ? newName : activeBundle.project.entryFile,
+        folders: existingFolders.map(remap).sort(),
+        entryFile: remap(activeBundle.project.entryFile),
+        updatedAt: now,
+      },
+      files: activeBundle.files.map((f) => ({ ...f, path: remap(f.path), updatedAt: f.updatedAt })),
+    });
+    setOpenTabs((prev) => prev.map(remap));
+    if (activeFilePath === oldPath || activeFilePath.startsWith(`${oldPath}/`)) {
+      setActiveFilePath(remap(activeFilePath));
+    }
+    void renameEntryOnDevice(activeBundle, oldPath, newPath, hostInfo.serverOnline);
+  };
+
+  const handleDeleteFolder = (folderPath: string) => {
+    if (!activeBundle) return;
+    const remainingFiles = activeBundle.files.filter(
+      (f) => f.path !== folderPath && !f.path.startsWith(`${folderPath}/`)
+    );
+    if (remainingFiles.length === 0) {
+      showToast('Não é possível eliminar a única pasta com ficheiros do projecto.');
+      return;
+    }
+    const remainingFolders = (activeBundle.project.folders ?? []).filter(
+      (d) => d !== folderPath && !d.startsWith(`${folderPath}/`)
+    );
+    const entryRemoved =
+      activeBundle.project.entryFile === folderPath ||
+      activeBundle.project.entryFile.startsWith(`${folderPath}/`);
+    updateProjectBundle({
+      ...activeBundle,
+      project: {
+        ...activeBundle.project,
+        folders: remainingFolders,
+        entryFile: entryRemoved ? remainingFiles[0].path : activeBundle.project.entryFile,
+        updatedAt: new Date().toISOString(),
+      },
+      files: remainingFiles,
+    });
+    const nextTabs = openTabs.filter((t) => t !== folderPath && !t.startsWith(`${folderPath}/`));
+    setOpenTabs(nextTabs.length > 0 ? nextTabs : [remainingFiles[0].path]);
+    if (activeFilePath === folderPath || activeFilePath.startsWith(`${folderPath}/`)) {
+      setActiveFilePath(nextTabs[0] ?? remainingFiles[0].path);
+    }
+    void deleteEntryOnDevice(activeBundle, folderPath, hostInfo.serverOnline);
+    showToast(`Pasta "${folderPath}" eliminada.`);
+  };
+
+  const handleRenameFile = (oldPath: string, rawNewName: string) => {
+    if (!activeBundle) return;
+    const cleanLeaf = rawNewName.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!cleanLeaf) return;
+    const newLeaf = cleanLeaf.endsWith('.muk') ? cleanLeaf : `${cleanLeaf}.muk`;
+    const parent = oldPath.includes('/') ? oldPath.slice(0, oldPath.lastIndexOf('/')) : '';
+    const newPath = parent ? `${parent}/${newLeaf}` : newLeaf;
+    if (activeBundle.files.some((f) => f.path === newPath)) return;
+    const now = new Date().toISOString();
+    updateProjectBundle({
+      ...activeBundle,
+      project: {
+        ...activeBundle.project,
+        entryFile: activeBundle.project.entryFile === oldPath ? newPath : activeBundle.project.entryFile,
         updatedAt: now,
       },
       files: activeBundle.files.map((f) =>
-        f.path === oldPath ? { ...f, path: newName, name: newName, updatedAt: now } : f
+        f.path === oldPath ? { ...f, path: newPath, name: newLeaf, updatedAt: now } : f
       ),
     });
-    setOpenTabs((prev) => prev.map((t) => (t === oldPath ? newName : t)));
-    if (activeFilePath === oldPath) setActiveFilePath(newName);
+    setOpenTabs((prev) => prev.map((t) => (t === oldPath ? newPath : t)));
+    if (activeFilePath === oldPath) setActiveFilePath(newPath);
+    void renameEntryOnDevice(activeBundle, oldPath, newPath, hostInfo.serverOnline);
   };
 
   const handleDuplicateFile = (path: string) => {
     if (!activeBundle) return;
     const src = activeBundle.files.find((f) => f.path === path);
     if (!src) return;
+    const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
     const base = src.name.replace(/\.muk$/, '');
-    let copyName = `${base}_copia.muk`;
+    let copyLeaf = `${base}_copia.muk`;
+    let copyPath = parent ? `${parent}/${copyLeaf}` : copyLeaf;
     let idx = 2;
-    while (activeBundle.files.some((f) => f.path === copyName)) {
-      copyName = `${base}_copia${idx++}.muk`;
+    while (activeBundle.files.some((f) => f.path === copyPath)) {
+      copyLeaf = `${base}_copia${idx++}.muk`;
+      copyPath = parent ? `${parent}/${copyLeaf}` : copyLeaf;
     }
     const now = new Date().toISOString();
     updateProjectBundle({
       ...activeBundle,
-      files: [...activeBundle.files, { path: copyName, name: copyName, content: src.content, updatedAt: now }],
+      files: [...activeBundle.files, { path: copyPath, name: copyLeaf, content: src.content, updatedAt: now }],
     });
-    handleSelectFile(copyName);
+    handleSelectFile(copyPath);
   };
 
   const handleDeleteFile = (path: string) => {
@@ -539,6 +876,7 @@ export const App: React.FC = () => {
     if (activeFilePath === path) {
       setActiveFilePath(nextTabs[0] ?? remaining[0].path);
     }
+    void deleteEntryOnDevice(activeBundle, path, hostInfo.serverOnline);
   };
 
   const handleSetEntryFile = (path: string) => {
@@ -561,7 +899,15 @@ export const App: React.FC = () => {
       ),
     };
     setDirtyFiles((prev) => new Set(prev).add(activeFile.path));
-    updateProjectBundle(nextBundle, false);
+    updateProjectBundle(nextBundle, Boolean(prefs.autoSave));
+    if (prefs.autoSave) {
+      void saveFileToDevice(nextBundle, activeFile.path, nextContent, hostInfo.serverOnline);
+      setDirtyFiles((prev) => {
+        const next = new Set(prev);
+        next.delete(activeFile.path);
+        return next;
+      });
+    }
   };
 
   const handleSaveFile = (pathToSave?: string) => {
@@ -583,6 +929,10 @@ export const App: React.FC = () => {
     }
 
     updateProjectBundle(bundleToSave, true);
+    const updatedTarget = bundleToSave.files.find((f) => f.path === targetPath);
+    if (updatedTarget) {
+      void saveFileToDevice(bundleToSave, targetPath, updatedTarget.content, hostInfo.serverOnline);
+    }
     recordHistory(targetPath, targetFile.content, 'Guardado');
     setDirtyFiles((prev) => {
       const next = new Set(prev);
@@ -650,15 +1000,26 @@ export const App: React.FC = () => {
   };
 
   const handleProgrammingLanguageChange = (lang: ProgrammingLanguageId) => {
-    if (!activeBundle) return;
+    setDefaultLang(lang);
+    if (!activeBundle) {
+      showToast(`Linguagem padrão alterada para ${getLanguageProfile(lang).name}.`);
+      return;
+    }
+    vmRef.current = null;
+    setSnapshot(INITIAL_SNAPSHOT);
     updateProjectBundle({
       ...activeBundle,
       project: { ...activeBundle.project, programmingLanguage: lang, updatedAt: new Date().toISOString() },
     });
+    const nextProfile = getLanguageProfile(lang);
+    showToast(`Linguagem alvo alterada para ${nextProfile.name}. Código reanalisado.`);
   };
 
   const handleSelectPackVariant = (packId: string, variantId: string) => {
+    setDefaultNatLang({ packId, variantId });
     if (!activeBundle) return;
+    vmRef.current = null;
+    setSnapshot(INITIAL_SNAPSHOT);
     updateProjectBundle({
       ...activeBundle,
       project: {
@@ -670,12 +1031,35 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleConvertActiveFileToTarget = () => {
+    if (!activeBundle || !activeFile) return;
+    const { converted } = convertSourceToTarget(
+      activeFile.content,
+      activeBundle.project.programmingLanguage,
+      activeVariant,
+      activeBundle.project.dependencies
+    );
+    handleEditorChange(converted);
+    showToast(`Ficheiro "${activeFile.name}" convertido para ${langProfile.name} · ${activeVariant.name}.`);
+  };
+
+  const handleApplyStarterTemplateForTarget = () => {
+    if (!activeBundle || !activeFile) return;
+    const nextCode = generateStarterCode(
+      activeBundle.project.programmingLanguage,
+      activeVariant,
+      activeBundle.project.name
+    );
+    handleEditorChange(nextCode);
+    showToast(`Modelo de ${langProfile.name} aplicado a "${activeFile.name}".`);
+  };
+
   const ensureVM = (): MukandaVM | null => {
     if (!activeBundle || !activeFile) return null;
     const syntaxErrors = parseOutput.diagnostics.filter((d) => d.severity === 'error');
     if (syntaxErrors.length > 0) {
       if (isAndroidLayout) setAndroidPane('console');
-      else {
+      else if (prefs.autoOpenProblemsOnError !== false) {
         updatePrefs({ bottomOpen: true });
         setBottomTab('problems');
       }
@@ -684,6 +1068,9 @@ export const App: React.FC = () => {
         status: 'error',
         error: syntaxErrors[0],
       });
+      showToast(
+        `Execução bloqueada: ${syntaxErrors.length} erro(s) incompatível(eis) com ${langProfile.name}.`
+      );
       return null;
     }
     const vm = new MukandaVM(parseOutput.ast, activeBundle.project.dependencies);
@@ -713,8 +1100,13 @@ export const App: React.FC = () => {
     const res = vm.run();
     setSnapshot(res);
     if (!isAndroidLayout) {
-      updatePrefs({ bottomOpen: true });
-      setBottomTab('console');
+      if (res.status === 'error' && prefs.autoOpenProblemsOnError !== false) {
+        updatePrefs({ bottomOpen: true });
+        setBottomTab('problems');
+      } else if (prefs.autoOpenConsoleOnRun !== false) {
+        updatePrefs({ bottomOpen: true });
+        setBottomTab('console');
+      }
     } else if (res.status === 'error') {
       setAndroidPane('console');
     }
@@ -790,9 +1182,44 @@ export const App: React.FC = () => {
     });
   };
 
+  const ensureScratchWorkspace = (lang: ProgrammingLanguageId, fileName: string, content: string, deps: string[] = []) => {
+    const now = new Date().toISOString();
+    const id = `proj-local-${Date.now().toString().slice(-5)}`;
+    const bundle: ProjectBundle = {
+      project: {
+        format: 'mukproj',
+        version: '1.0',
+        id,
+        name: 'Rascunho',
+        description: 'Pasta temporária de aprendizagem',
+        programmingLanguage: lang,
+        nationalLanguageId: activePack.id,
+        variantId: activeVariant.id,
+        entryFile: fileName,
+        folders: [],
+        dependencies: deps,
+        settings: {
+          fontSize: prefs.fontSize,
+          tabSize: prefs.tabSize,
+          autoFormatOnSave: prefs.autoFormatOnSave,
+          showInlineHints: prefs.showInlineHints,
+        },
+        createdAt: now,
+        updatedAt: now,
+      },
+      storageMode: 'local',
+      files: [{ path: fileName, name: fileName, content, updatedAt: now }],
+    };
+    registerOpenedBundle(bundle);
+  };
+
   const handleOpenExample = (ex: CodeExample) => {
-    if (!activeBundle) return;
     const fileName = `${ex.id}.muk`;
+    if (!activeBundle) {
+      ensureScratchWorkspace(ex.recommendedLang, fileName, ex.code, ex.dependencies ?? []);
+      showToast(`Exemplo "${ex.title}" aberto em rascunho.`);
+      return;
+    }
     const now = new Date().toISOString();
     const exists = activeBundle.files.some((f) => f.path === fileName);
     const nextFiles = exists
@@ -808,14 +1235,21 @@ export const App: React.FC = () => {
     showToast(`Exemplo "${ex.title}" carregado.`);
   };
 
-  const handleLoadStarter = (fileName: string, code: string) => {
-    if (!activeBundle) return;
+  const handleLoadStarter = (fileName: string, code: string, targetLang?: ProgrammingLanguageId) => {
+    if (!activeBundle) {
+      ensureScratchWorkspace(targetLang ?? activeProgLang, fileName, code);
+      showToast(`Ficheiro "${fileName}" aberto em rascunho.`);
+      return;
+    }
     const now = new Date().toISOString();
     const exists = activeBundle.files.some((f) => f.path === fileName);
     const nextFiles = exists
       ? activeBundle.files.map((f) => (f.path === fileName ? { ...f, content: code, updatedAt: now } : f))
       : [...activeBundle.files, { path: fileName, name: fileName, content: code, updatedAt: now }];
-    updateProjectBundle({ ...activeBundle, files: nextFiles });
+    const nextProject = targetLang
+      ? { ...activeBundle.project, programmingLanguage: targetLang, updatedAt: now }
+      : activeBundle.project;
+    updateProjectBundle({ ...activeBundle, project: nextProject, files: nextFiles });
     handleSelectFile(fileName);
   };
 
@@ -849,7 +1283,8 @@ export const App: React.FC = () => {
   };
 
   const topMenus: MenuDefinition[] = useMemo(() => {
-    if (!activeBundle || !activeFile) return [];
+    const hasFolder = Boolean(activeBundle);
+    const hasFile = Boolean(activeFile);
     return [
       {
         id: 'file',
@@ -859,24 +1294,41 @@ export const App: React.FC = () => {
             id: 'new-file',
             label: 'Novo ficheiro (.muk)...',
             icon: <FilePlus2 size={13} />,
-            onSelect: () => setNewFileDialogOpen(true),
+            shortcut: 'Ctrl+N',
+            onSelect: () => {
+              if (!activeBundle) {
+                setNewProjDialogOpen(true);
+              } else {
+                setNewFileDialogOpen(true);
+              }
+            },
           },
           {
-            id: 'new-proj',
-            label: 'Novo projecto (.mukproj)...',
+            id: 'open-file',
+            label: 'Abrir ficheiro...',
+            shortcut: 'Ctrl+O',
+            onSelect: () => fileUploadRef.current?.click(),
+          },
+          {
+            id: 'open-folder',
+            label: 'Abrir pasta...',
+            icon: <FolderOpen size={13} />,
+            shortcut: 'Ctrl+K Ctrl+O',
+            separatorBefore: true,
+            onSelect: () => void handleOpenFolder(),
+          },
+          {
+            id: 'new-folder-proj',
+            label: 'Criar nova pasta de projecto...',
             icon: <FolderPlus size={13} />,
             onSelect: () => setNewProjDialogOpen(true),
-          },
-          {
-            id: 'open-disk',
-            label: 'Abrir do dispositivo...',
-            onSelect: () => fileUploadRef.current?.click(),
           },
           {
             id: 'save',
             label: 'Guardar ficheiro',
             icon: <Save size={13} />,
             shortcut: 'Ctrl+S',
+            disabled: !hasFile,
             separatorBefore: true,
             onSelect: () => handleSaveFile(),
           },
@@ -884,12 +1336,23 @@ export const App: React.FC = () => {
             id: 'export',
             label: 'Exportar programa...',
             icon: <FileOutput size={13} />,
+            disabled: !hasFile,
             onSelect: () => setExportOpen(true),
           },
           {
             id: 'download-muk',
             label: 'Guardar cópia (.muk)',
-            onSelect: () => downloadTextFile(activeFile.name, activeFile.content),
+            disabled: !hasFile,
+            onSelect: () => {
+              if (activeFile) downloadTextFile(activeFile.name, activeFile.content);
+            },
+          },
+          {
+            id: 'close-folder',
+            label: 'Fechar pasta',
+            disabled: !hasFolder,
+            separatorBefore: true,
+            onSelect: handleCloseFolder,
           },
         ],
       },
@@ -901,6 +1364,7 @@ export const App: React.FC = () => {
             id: 'find',
             label: 'Localizar e substituir',
             shortcut: 'Ctrl+F',
+            disabled: !hasFile,
             onSelect: () => editorRef.current?.openSearch(),
           },
           {
@@ -908,22 +1372,14 @@ export const App: React.FC = () => {
             label: 'Formatar código',
             icon: <Sparkles size={13} />,
             shortcut: 'Shift+Alt+F',
+            disabled: !hasFile,
             onSelect: handleFormat,
           },
           {
-            id: 'palette',
-            label: 'Navegação rápida',
-            icon: <Search size={13} />,
-            shortcut: 'Ctrl+K',
-            separatorBefore: true,
-            onSelect: () => {
-              setPaletteOpen(true);
-              setPaletteQuery('');
-            },
-          },
-          {
             id: 'search-proj',
-            label: 'Pesquisar em todo o projecto',
+            label: 'Pesquisar na pasta',
+            disabled: !hasFolder,
+            separatorBefore: true,
             onSelect: () => openSidebarPanel('search'),
           },
         ],
@@ -933,10 +1389,26 @@ export const App: React.FC = () => {
         label: 'Ver',
         items: [
           {
+            id: 'cmd-palette',
+            label: 'Paleta de Comandos...',
+            icon: <Search size={13} />,
+            shortcut: 'Ctrl+Shift+P',
+            onSelect: () => {
+              setPaletteOpen(true);
+              setPaletteQuery('>');
+            },
+          },
+          {
+            id: 'open-welcome',
+            label: 'Página de boas-vindas',
+            onSelect: openWelcomeTab,
+          },
+          {
             id: 'toggle-side',
             label: prefs.sidebarOpen ? 'Recolher painel lateral' : 'Mostrar painel lateral',
             icon: <PanelLeft size={13} />,
             shortcut: 'Ctrl+B',
+            separatorBefore: true,
             onSelect: () => updatePrefs({ sidebarOpen: !prefs.sidebarOpen }),
           },
           {
@@ -956,16 +1428,17 @@ export const App: React.FC = () => {
           },
           {
             id: 'toggle-android',
-            label: isAndroidLayout ? 'Mudar para vista Windows' : 'Pré-visualizar vista Android',
+            label: isAndroidLayout ? 'Mudar para vista Desktop' : 'Pré-visualizar vista Android',
             icon: <Smartphone size={13} />,
             onSelect: () => updatePrefs({ platformMode: isAndroidLayout ? 'windows' : 'android' }),
           },
           {
             id: 'open-settings',
-            label: 'Configurações da IDE',
+            label: 'Definições',
             icon: <Settings size={13} />,
+            shortcut: 'Ctrl+,',
             separatorBefore: true,
-            onSelect: () => openSidebarPanel('settings'),
+            onSelect: openSettingsTab,
           },
         ],
       },
@@ -978,6 +1451,7 @@ export const App: React.FC = () => {
             label: snapshot.status === 'paused' ? 'Continuar execução' : 'Executar programa',
             icon: <Play size={13} />,
             shortcut: 'F5',
+            disabled: !hasFile,
             onSelect: handleRun,
           },
           {
@@ -985,6 +1459,7 @@ export const App: React.FC = () => {
             label: 'Passo seguinte',
             icon: <SkipForward size={13} />,
             shortcut: 'F10',
+            disabled: !hasFile,
             onSelect: handleStepOver,
           },
           {
@@ -992,6 +1467,7 @@ export const App: React.FC = () => {
             label: 'Entrar na função',
             icon: <CornerDownRight size={13} />,
             shortcut: 'F11',
+            disabled: !hasFile,
             onSelect: handleStepInto,
           },
           {
@@ -1005,19 +1481,21 @@ export const App: React.FC = () => {
             id: 'restart-prog',
             label: 'Reiniciar execução',
             icon: <RotateCcw size={13} />,
+            disabled: !hasFile,
             onSelect: handleRestart,
           },
           {
             id: 'toggle-bp',
             label: 'Alternar ponto de paragem',
+            disabled: !hasFile,
             separatorBefore: true,
             onSelect: () => toggleBreakpoint(cursorPos.line),
           },
         ],
       },
       {
-        id: 'project',
-        label: 'Projecto',
+        id: 'learn',
+        label: 'Aprender',
         items: [
           {
             id: 'open-lexicon',
@@ -1032,27 +1510,10 @@ export const App: React.FC = () => {
             onSelect: () => openSidebarPanel('libraries'),
           },
           {
-            id: 'dup-proj',
-            label: 'Duplicar projecto actual',
-            separatorBefore: true,
-            onSelect: () => handleDuplicateProject(activeBundle.project.id),
-          },
-          {
-            id: 'dl-proj',
-            label: 'Descarregar ficheiro .mukproj',
-            onSelect: () =>
-              downloadTextFile(`${activeBundle.project.name}.mukproj`, JSON.stringify(activeBundle.project, null, 2)),
-          },
-        ],
-      },
-      {
-        id: 'learn',
-        label: 'Aprender',
-        items: [
-          {
             id: 'learn-ex',
             label: 'Biblioteca de exemplos',
             icon: <BookOpen size={13} />,
+            separatorBefore: true,
             onSelect: () => {
               setLearnSubTab('examples');
               openSidebarPanel('learn');
@@ -1098,45 +1559,95 @@ export const App: React.FC = () => {
         label: 'Ajuda',
         items: [
           {
+            id: 'welcome-help',
+            label: 'Boas-vindas',
+            onSelect: openWelcomeTab,
+          },
+          {
             id: 'about',
             label: 'Sobre a Kisonéku IDE',
             icon: <Info size={13} />,
+            separatorBefore: true,
             onSelect: () => setAboutOpen(true),
           },
         ],
       },
     ];
-  }, [activeBundle, activeFile, prefs, isAndroidLayout, snapshot.status, cursorPos.line, projects.length]);
+  }, [
+    activeBundle,
+    activeFile,
+    prefs,
+    isAndroidLayout,
+    snapshot.status,
+    cursorPos.line,
+    handleOpenFolder,
+    handleCloseFolder,
+    openWelcomeTab,
+    openSettingsTab,
+  ]);
 
   const renderSidebarContent = (view: ActivityViewId) => {
-    if (!activeBundle || !activeFile) return null;
     switch (view) {
       case 'explorer':
         return (
           <SidebarExplorer
             projects={projects}
             activeProject={activeBundle}
-            activeFilePath={activeFile.path}
+            recents={recents}
+            activeFilePath={activeFile?.path ?? ''}
             dirtyFiles={dirtyFiles}
             onSelectProject={handleSelectProject}
-            onOpenNewProjectDialog={() => setNewProjDialogOpen(true)}
+            onOpenFolder={() => void handleOpenFolder()}
+            onCreateWorkspaceFolder={() => setNewProjDialogOpen(true)}
+            onCloseFolder={handleCloseFolder}
+            onOpenRecent={(entry) => void handleOpenRecent(entry)}
             onDuplicateProject={handleDuplicateProject}
             onDeleteProject={handleDeleteProject}
             onSelectFile={handleSelectFile}
-            onOpenNewFileDialog={() => setNewFileDialogOpen(true)}
+            onCreateFile={handleCreateFile}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
             onRenameFile={handleRenameFile}
             onDuplicateFile={handleDuplicateFile}
             onDeleteFile={handleDeleteFile}
             onSaveFile={handleSaveFile}
             onSetEntryFile={handleSetEntryFile}
             onDownloadFile={(f) => downloadTextFile(f.name, f.content)}
-            onDownloadProjectFile={() =>
-              downloadTextFile(`${activeBundle.project.name}.mukproj`, JSON.stringify(activeBundle.project, null, 2))
-            }
+            onDownloadProjectFile={() => {
+              if (!activeBundle) return;
+              downloadTextFile(`${activeBundle.project.name}.mukproj`, JSON.stringify(activeBundle.project, null, 2));
+            }}
             onImportFiles={handleImportFiles}
+            onRefresh={async () => {
+              if (activeBundle?.rootPath && (isTauriRuntime() || hostInfo.serverOnline)) {
+                try {
+                  const reloaded = await openDirectoryAtPath(activeBundle.rootPath, hostInfo.serverOnline);
+                  registerOpenedBundle(reloaded);
+                  showToast('Pasta actualizada do disco.');
+                  return;
+                } catch {
+                  // fall back to full list reload
+                }
+              }
+              const reloaded = await loadProjects(hostInfo.serverOnline);
+              setProjects(reloaded);
+              showToast('Explorador actualizado.');
+            }}
           />
         );
       case 'search':
+        if (!activeBundle) {
+          return (
+            <div className="vsc-no-folder">
+              <div className="vsc-no-folder-title">Pesquisar</div>
+              <p className="vsc-no-folder-desc">Abra uma pasta para pesquisar em todos os ficheiros.</p>
+              <button type="button" className="vsc-primary-btn" onClick={() => void handleOpenFolder()}>
+                <FolderOpen size={14} /> Abrir Pasta
+              </button>
+            </div>
+          );
+        }
         return (
           <SidebarSearch
             files={activeBundle.files}
@@ -1151,12 +1662,18 @@ export const App: React.FC = () => {
           <SidebarDebug
             snapshot={snapshot}
             breakpoints={activeBreakpoints}
-            activeFilePath={activeFile.path}
+            activeFilePath={activeFile?.path ?? ''}
             onRun={handleRun}
             onStepOver={handleStepOver}
             onStepInto={handleStepInto}
             onStop={handleStop}
+            onRestart={handleRestart}
             onToggleBreakpoint={toggleBreakpoint}
+            onClearBreakpoints={() => {
+              if (!activeFile) return;
+              setBreakpointsByFile((prev) => ({ ...prev, [activeFile.path]: [] }));
+              if (vmRef.current) vmRef.current.setBreakpoints([]);
+            }}
             onJumpToLine={(ln) => {
               if (isAndroidLayout) setAndroidPane('editor');
               editorRef.current?.revealLine(ln);
@@ -1169,12 +1686,17 @@ export const App: React.FC = () => {
             packs={packs}
             activePack={activePack}
             activeVariant={activeVariant}
+            activeProgrammingLanguage={activeProgLang}
             onSelectPackVariant={handleSelectPackVariant}
             onUpdatePacks={(next) => {
               setPacks(next);
               saveLexicons(next);
             }}
             onInsertSnippet={(snippet) => {
+              if (!activeFile) {
+                showToast('Abra um ficheiro para inserir o excerto.');
+                return;
+              }
               if (isAndroidLayout) setAndroidPane('editor');
               editorRef.current?.insertAtCursor(snippet + '\n');
             }}
@@ -1183,8 +1705,8 @@ export const App: React.FC = () => {
       case 'libraries':
         return (
           <SidebarLibraries
-            activeDependencies={activeBundle.project.dependencies}
-            programmingLanguage={activeBundle.project.programmingLanguage}
+            activeDependencies={activeBundle?.project.dependencies ?? []}
+            programmingLanguage={activeProgLang}
             onToggleDependency={handleToggleDependency}
             onInsertImport={handleInsertImport}
           />
@@ -1194,9 +1716,10 @@ export const App: React.FC = () => {
           <SidebarLearn
             activeSubTab={learnSubTab}
             focusedErrorCode={focusedErrorCode}
-            currentEditorCode={activeFile.content}
+            currentEditorCode={activeFile?.content ?? ''}
+            nationalLanguageId={activePack.id}
             variant={activeVariant}
-            programmingLanguage={activeBundle.project.programmingLanguage}
+            programmingLanguage={activeProgLang}
             progress={progress}
             onChangeSubTab={setLearnSubTab}
             onOpenExampleInEditor={handleOpenExample}
@@ -1227,15 +1750,44 @@ export const App: React.FC = () => {
                 return next;
               });
             }}
+            onResetProgress={() => {
+              const reset = { ...DEFAULT_PROGRESS, lastActivityAt: new Date().toISOString() };
+              setProgress(reset);
+              saveProgress(reset);
+              showToast('Progresso de aprendizagem reposto.');
+            }}
           />
         );
       case 'settings':
         return (
           <SidebarSettings
             prefs={prefs}
-            programmingLanguage={activeBundle.project.programmingLanguage}
+            programmingLanguage={activeProgLang}
             hostInfo={hostInfo}
+            packs={packs}
+            activePackId={activePack.id}
+            activeVariantId={activeVariant.id}
+            projectName={activeBundle?.project.name ?? 'Sem pasta aberta'}
             onUpdatePrefs={updatePrefs}
+            onChangeProgrammingLanguage={handleProgrammingLanguageChange}
+            onSelectPackVariant={handleSelectPackVariant}
+            onConvertActiveFile={handleConvertActiveFileToTarget}
+            onExportProjectBackup={() => {
+              if (!activeBundle) {
+                showToast('Abra uma pasta para exportar backup.');
+                return;
+              }
+              downloadTextFile(
+                `${activeBundle.project.name}.mukproj.json`,
+                JSON.stringify(activeBundle, null, 2)
+              );
+              showToast(`Backup de "${activeBundle.project.name}" exportado.`);
+            }}
+            onResetPrefs={() => {
+              setPrefs(DEFAULT_PREFS);
+              savePrefs(DEFAULT_PREFS);
+              showToast('Preferências da IDE repostas.');
+            }}
           />
         );
     }
@@ -1457,10 +2009,10 @@ export const App: React.FC = () => {
     );
   };
 
-  if (!activeBundle || !activeFile) {
+  if (!ready) {
     return (
-      <div className="ide-shell" style={{ alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ color: 'var(--text-muted)' }}>A inicializar Kisonéku IDE...</div>
+      <div className="vsc-shell" style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>A inicializar Kisonéku IDE...</div>
       </div>
     );
   }
@@ -1494,8 +2046,8 @@ export const App: React.FC = () => {
 
   const errorCount = allDiagnostics.filter((d) => d.severity === 'error').length;
   const warnCount = allDiagnostics.filter((d) => d.severity === 'warning').length;
-  const isDirtyActive = dirtyFiles.has(activeFile.path);
-  const langProfile = getLanguageProfile(activeBundle.project.programmingLanguage);
+  const isDirtyActive = activeFile ? dirtyFiles.has(activeFile.path) : false;
+  const langProfile = getLanguageProfile(activeProgLang);
 
   const openEditorContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -1540,101 +2092,180 @@ export const App: React.FC = () => {
     />
   );
 
-  const renderEditor = () => (
-    <div className="editor-sheet" onContextMenu={openEditorContextMenu}>
-      <MukandaCodeEditor
-        ref={editorRef}
-        value={activeFile.content}
-        variant={activeVariant}
-        diagnostics={allDiagnostics}
-        breakpoints={activeBreakpoints}
-        activeDebugLine={snapshot.currentLine}
-        activeDependencies={activeBundle.project.dependencies}
-        fontSize={prefs.fontSize}
-        tabSize={prefs.tabSize}
-        themeId={prefs.theme}
-        onChange={handleEditorChange}
-        onToggleBreakpoint={toggleBreakpoint}
-        onCursorChange={(line, col) => setCursorPos({ line, col })}
-        onSaveShortcut={() => handleSaveFile()}
-        onRunShortcut={handleRun}
-        onFormatShortcut={handleFormat}
-      />
+  const renderEditor = () => {
+    if (!activeFile || !activeBundle) {
+      return (
+        <EmptyEditorState
+          onShowCommands={() => {
+            setPaletteOpen(true);
+            setPaletteQuery('>');
+          }}
+          onOpenRecent={() => {
+            setPaletteOpen(true);
+            setPaletteQuery('');
+          }}
+          onOpenFile={() => fileUploadRef.current?.click()}
+          onOpenFolder={() => void handleOpenFolder()}
+          onNewFile={() => {
+            if (!activeBundle) setNewProjDialogOpen(true);
+            else setNewFileDialogOpen(true);
+          }}
+        />
+      );
+    }
+    return (
+    <div className="editor-sheet" style={{ display: 'flex', flexDirection: 'column' }} onContextMenu={openEditorContextMenu}>
+      {errorCount > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '7px 12px',
+            background: 'rgba(229, 107, 111, 0.12)',
+            borderBottom: '1px solid rgba(229, 107, 111, 0.35)',
+            fontSize: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--status-err)' }}>
+            <AlertTriangle size={14} />
+            <span>
+              <strong>Perfil activo: {langProfile.name} · {activePack.name} · {activeVariant.name}</strong> — {errorCount} erro(s) detectado(s). Execução bloqueada até corrigir ou converter.
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={handleConvertActiveFileToTarget}
+            >
+              Converter para {langProfile.name}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleApplyStarterTemplateForTarget}
+            >
+              Carregar modelo {langProfile.name}
+            </button>
+          </div>
+        </div>
+      )}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <MukandaCodeEditor
+          ref={editorRef}
+          value={activeFile.content}
+          variant={activeVariant}
+          programmingLanguage={activeBundle.project.programmingLanguage}
+          diagnostics={allDiagnostics}
+          breakpoints={activeBreakpoints}
+          activeDebugLine={snapshot.currentLine}
+          activeDependencies={activeBundle.project.dependencies}
+          fontSize={prefs.fontSize}
+          tabSize={prefs.tabSize}
+          wordWrap={Boolean(prefs.wordWrap)}
+          showLineNumbers={prefs.showLineNumbers !== false}
+          themeId={prefs.theme}
+          onChange={handleEditorChange}
+          onToggleBreakpoint={toggleBreakpoint}
+          onCursorChange={(line, col) => setCursorPos({ line, col })}
+          onSaveShortcut={() => handleSaveFile()}
+          onRunShortcut={handleRun}
+          onFormatShortcut={handleFormat}
+        />
+      </div>
     </div>
-  );
+    );
+  };
+
+  const renderMainContentArea = () => {
+    if (activeFilePath === WELCOME_TAB) {
+      return (
+        <WelcomeTab
+          recents={recents}
+          showOnStartup={prefs.showWelcomeOnStartup !== false}
+          onToggleShowOnStartup={(val) => updatePrefs({ showWelcomeOnStartup: val })}
+          onNewFile={() => {
+            if (!activeBundle) setNewProjDialogOpen(true);
+            else setNewFileDialogOpen(true);
+          }}
+          onOpenFile={() => fileUploadRef.current?.click()}
+          onOpenFolder={() => void handleOpenFolder()}
+          onCreateFolder={() => setNewProjDialogOpen(true)}
+          onOpenRecent={(entry) => void handleOpenRecent(entry)}
+          onRemoveRecent={(id) => setRecents(removeRecentWorkspace(id))}
+          onOpenLearn={() => {
+            setLearnSubTab('examples');
+            openSidebarPanel('learn');
+          }}
+          onOpenLexicon={() => openSidebarPanel('lexicon')}
+          onOpenSettings={openSettingsTab}
+        />
+      );
+    }
+    if (activeFilePath === SETTINGS_TAB) {
+      return (
+        <SettingsEditorTab
+          prefs={prefs}
+          hasWorkspace={Boolean(activeBundle)}
+          workspaceName={activeBundle?.project.name}
+          programmingLanguage={activeProgLang}
+          nationalLanguageId={activePack.id}
+          variantId={activeVariant.id}
+          packs={packs}
+          hostInfo={hostInfo}
+          onUpdatePrefs={updatePrefs}
+          onResetPrefs={() => {
+            setPrefs(DEFAULT_PREFS);
+            savePrefs(DEFAULT_PREFS);
+            showToast('Definições repostas para os valores padrão.');
+          }}
+          onChangeProgrammingLanguage={handleProgrammingLanguageChange}
+          onSelectPackVariant={handleSelectPackVariant}
+        />
+      );
+    }
+    return renderEditor();
+  };
 
   const renderBrowserTabs = (compact = false) => (
     <div style={{ display: 'flex', alignItems: 'flex-end', flex: 1, minWidth: 0 }}>
       <div className="browser-tabs">
         {openTabs.map((tabPath) => {
-          const fileObj = activeBundle.files.find((f) => f.path === tabPath);
-          if (!fileObj) return null;
-          const isActive = tabPath === activeFile.path;
-          const isDirty = dirtyFiles.has(tabPath);
+          const isSpecial = tabPath === WELCOME_TAB || tabPath === SETTINGS_TAB;
+          const fileObj = isSpecial ? null : activeBundle?.files.find((f) => f.path === tabPath);
+          if (!isSpecial && !fileObj) return null;
+          const isActive = tabPath === activeFilePath;
+          const isDirty = !isSpecial && dirtyFiles.has(tabPath);
+          const tabTitle =
+            tabPath === WELCOME_TAB ? 'Bem-vindo' : tabPath === SETTINGS_TAB ? 'Definições' : fileObj!.name;
           return (
             <div
               key={tabPath}
               className={`browser-tab ${isActive ? 'active' : ''} ${isDirty ? 'dirty' : ''}`}
               onClick={() => setActiveFilePath(tabPath)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setContextMenu({
-                  x: e.clientX,
-                  y: e.clientY,
-                  items: [
-                    { id: 'tab-save', label: 'Guardar', icon: <Save size={13} />, onSelect: () => handleSaveFile(tabPath) },
-                    {
-                      id: 'tab-exp',
-                      label: 'Exportar...',
-                      icon: <FileOutput size={13} />,
-                      onSelect: () => {
-                        setActiveFilePath(tabPath);
-                        setExportOpen(true);
-                      },
-                    },
-                    {
-                      id: 'tab-close',
-                      label: 'Fechar separador',
-                      disabled: openTabs.length <= 1,
-                      separatorBefore: true,
-                      onSelect: () => {
-                        const next = openTabs.filter((t) => t !== tabPath);
-                        setOpenTabs(next);
-                        if (activeFilePath === tabPath) setActiveFilePath(next[0]);
-                      },
-                    },
-                    {
-                      id: 'tab-close-others',
-                      label: 'Fechar outros separadores',
-                      disabled: openTabs.length <= 1,
-                      onSelect: () => {
-                        setOpenTabs([tabPath]);
-                        setActiveFilePath(tabPath);
-                      },
-                    },
-                  ],
-                });
-              }}
             >
-              <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
-              <span className="browser-tab-title">{fileObj.name}</span>
+              {tabPath === SETTINGS_TAB ? (
+                <Settings size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+              ) : (
+                <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+              )}
+              <span className="browser-tab-title">{tabTitle}</span>
               <span className="tab-status-slot">
                 {isDirty && <span className="tab-dirty-dot" title="Alterações por guardar" />}
-                {openTabs.length > 1 && (
-                  <button
-                    type="button"
-                    className="tab-close-btn"
-                    title="Fechar separador"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const next = openTabs.filter((t) => t !== tabPath);
-                      setOpenTabs(next);
-                      if (activeFilePath === tabPath) setActiveFilePath(next[0]);
-                    }}
-                  >
-                    <X size={11} />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="tab-close-btn"
+                  title="Fechar separador"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeTab(tabPath);
+                  }}
+                >
+                  <X size={11} />
+                </button>
               </span>
             </div>
           );
@@ -1645,7 +2276,7 @@ export const App: React.FC = () => {
           type="button"
           className="browser-tab-new"
           title="Novo ficheiro (.muk)"
-          onClick={() => setNewFileDialogOpen(true)}
+          onClick={() => (activeBundle ? setNewFileDialogOpen(true) : setNewProjDialogOpen(true))}
         >
           <Plus size={14} />
         </button>
@@ -1789,7 +2420,7 @@ export const App: React.FC = () => {
             <div style={{ flex: 1, minWidth: 0 }}>
               <SelectMenu<ProgrammingLanguageId>
                 compact
-                value={activeBundle.project.programmingLanguage}
+                value={activeProgLang}
                 onChange={handleProgrammingLanguageChange}
                 ariaLabel="Linguagem de programação alvo"
                 options={[
@@ -1826,7 +2457,8 @@ export const App: React.FC = () => {
           {androidPane === 'editor' && (
             <>
               <div style={{ paddingTop: 2 }}>{renderBrowserTabs(true)}</div>
-              {renderEditor()}
+              {renderMainContentArea()}
+              {activeFile && (
               <div className="android-symbol-bar">
                 {androidKeywordKeys.map((kw) => (
                   <button
@@ -1854,6 +2486,7 @@ export const App: React.FC = () => {
                   </button>
                 ))}
               </div>
+              )}
             </>
           )}
 
@@ -1918,19 +2551,20 @@ export const App: React.FC = () => {
         </nav>
 
         <ExportModal
-          open={exportOpen}
-          sourceCode={activeFile.content}
-          sourceFileName={activeFile.name}
-          defaultTarget={activeBundle.project.programmingLanguage}
+          open={exportOpen && Boolean(activeFile)}
+          sourceCode={activeFile?.content ?? ''}
+          sourceFileName={activeFile?.name ?? 'principal.muk'}
+          sourceLanguage={activeProgLang}
+          defaultTarget={activeProgLang}
           variant={activeVariant}
-          dependencies={activeBundle.project.dependencies}
+          dependencies={activeBundle?.project.dependencies ?? []}
           hostInfo={hostInfo}
           onClose={() => setExportOpen(false)}
         />
 
         <NewProjectDialog
           open={newProjDialogOpen}
-          defaultProgLang={activeBundle.project.programmingLanguage}
+          defaultProgLang={activeProgLang}
           defaultNationalLangId={activePack.id}
           defaultVariantId={activeVariant.id}
           packs={packs}
@@ -1939,8 +2573,8 @@ export const App: React.FC = () => {
         />
 
         <NewFileDialog
-          open={newFileDialogOpen}
-          existingNames={activeBundle.files.map((f) => f.name)}
+          open={newFileDialogOpen && Boolean(activeBundle)}
+          existingNames={activeBundle?.files.map((f) => f.name) ?? []}
           onClose={() => setNewFileDialogOpen(false)}
           onCreate={handleCreateFile}
         />
@@ -1959,129 +2593,109 @@ export const App: React.FC = () => {
     return mobileShell;
   }
 
-  // Desktop / Windows Browser-Inspired Layout
-  const railItems: { id: ActivityViewId; label: string; icon: React.ReactNode }[] = [
-    { id: 'explorer', label: 'Ficheiros', icon: <FolderTree size={15} /> },
-    { id: 'search', label: 'Pesquisar', icon: <Search size={15} /> },
-    { id: 'debug', label: 'Depurador', icon: <Bug size={15} /> },
-    { id: 'lexicon', label: 'Línguas', icon: <Languages size={15} /> },
-    { id: 'libraries', label: 'Módulos', icon: <Package size={15} /> },
-    { id: 'learn', label: 'Aprender', icon: <GraduationCap size={15} /> },
-    { id: 'settings', label: 'Configurações', icon: <Settings size={15} /> },
+  // Desktop / Windows & Linux — VS Code Dark Modern Workbench Layout
+  const activityItems: { id: ActivityViewId; label: string; icon: React.ReactNode }[] = [
+    { id: 'explorer', label: 'Explorador', icon: <FolderTree size={20} strokeWidth={1.6} /> },
+    { id: 'search', label: 'Pesquisar', icon: <Search size={20} strokeWidth={1.6} /> },
+    { id: 'debug', label: 'Execução e Depuração', icon: <Bug size={20} strokeWidth={1.6} /> },
+    { id: 'lexicon', label: 'Línguas Nacionais', icon: <Languages size={20} strokeWidth={1.6} /> },
+    { id: 'libraries', label: 'Bibliotecas e Módulos', icon: <Package size={20} strokeWidth={1.6} /> },
+    { id: 'learn', label: 'Centro de Aprendizagem', icon: <GraduationCap size={20} strokeWidth={1.6} /> },
   ];
 
-  const paletteMatches = activeBundle.files.filter((f) =>
-    f.name.toLowerCase().includes(paletteQuery.trim().toLowerCase())
+  const isCommandMode = paletteQuery.trimStart().startsWith('>');
+  const normalizedPaletteQ = (isCommandMode ? paletteQuery.trimStart().slice(1) : paletteQuery)
+    .trim()
+    .toLowerCase();
+
+  const paletteCommands: { id: string; label: string; shortcut?: string; action: () => void }[] = [
+    { id: 'cmd-open-folder', label: 'Ficheiro: Abrir Pasta...', shortcut: 'Ctrl+K Ctrl+O', action: () => void handleOpenFolder() },
+    { id: 'cmd-new-folder', label: 'Ficheiro: Criar Nova Pasta de Projecto...', action: () => setNewProjDialogOpen(true) },
+    { id: 'cmd-new-file', label: 'Ficheiro: Novo Ficheiro (.muk)...', shortcut: 'Ctrl+N', action: () => (activeBundle ? setNewFileDialogOpen(true) : setNewProjDialogOpen(true)) },
+    { id: 'cmd-open-file', label: 'Ficheiro: Abrir Ficheiro...', shortcut: 'Ctrl+O', action: () => fileUploadRef.current?.click() },
+    ...(activeBundle ? [{ id: 'cmd-close-folder', label: 'Ficheiro: Fechar Pasta', action: handleCloseFolder }] : []),
+    ...(activeFile
+      ? [
+          { id: 'cmd-run', label: 'Execução: Executar Programa', shortcut: 'F5', action: handleRun },
+          { id: 'cmd-step', label: 'Execução: Depurar Passo a Passo', shortcut: 'F10', action: handleStepOver },
+          { id: 'cmd-format', label: 'Editor: Formatar Código', shortcut: 'Shift+Alt+F', action: handleFormat },
+          { id: 'cmd-save', label: 'Ficheiro: Guardar Ficheiro', shortcut: 'Ctrl+S', action: () => handleSaveFile() },
+          { id: 'cmd-export', label: 'Exportar: Converter e Exportar Código...', action: () => setExportOpen(true) },
+        ]
+      : []),
+    { id: 'cmd-settings', label: 'Preferências: Abrir Definições', shortcut: 'Ctrl+,', action: openSettingsTab },
+    { id: 'cmd-welcome', label: 'Ajuda: Boas-vindas', action: openWelcomeTab },
+    {
+      id: 'cmd-theme',
+      label: prefs.theme === 'luanda-light' ? 'Tema: Mudar para Escuro Moderno' : 'Tema: Mudar para Claro',
+      action: () => updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' }),
+    },
+    { id: 'cmd-toggle-sidebar', label: 'Ver: Alternar Painel Lateral', shortcut: 'Ctrl+B', action: () => updatePrefs({ sidebarOpen: !prefs.sidebarOpen }) },
+    { id: 'cmd-toggle-panel', label: 'Ver: Alternar Painel Inferior', shortcut: 'Ctrl+J', action: () => updatePrefs({ bottomOpen: !prefs.bottomOpen }) },
+    { id: 'cmd-lang-py', label: 'Múkanda: Mudar Linguagem Alvo para Python', action: () => handleProgrammingLanguageChange('python') },
+    { id: 'cmd-lang-cs', label: 'Múkanda: Mudar Linguagem Alvo para C#', action: () => handleProgrammingLanguageChange('csharp') },
+    { id: 'cmd-lang-vg', label: 'Múkanda: Mudar Linguagem Alvo para VisuAlg', action: () => handleProgrammingLanguageChange('visualg') },
+    { id: 'cmd-lang-pt', label: 'Múkanda: Mudar Linguagem Alvo para Portugol Studio', action: () => handleProgrammingLanguageChange('portugol') },
+  ];
+
+  const matchingCommands = paletteCommands.filter((c) => c.label.toLowerCase().includes(normalizedPaletteQ));
+  const paletteFileMatches = (activeBundle?.files ?? []).filter((f) =>
+    f.path.toLowerCase().includes(normalizedPaletteQ)
+  );
+  const paletteRecentMatches = recents.filter(
+    (r) => r.name.toLowerCase().includes(normalizedPaletteQ) || r.path.toLowerCase().includes(normalizedPaletteQ)
   );
 
   return (
-    <div className="ide-shell" data-platform="windows">
+    <div className="vsc-shell" data-platform="windows">
       {hiddenFileInput}
 
-      {/* Browser-Inspired 2-Row Top Chrome */}
-      <header className="browser-chrome">
-        {/* Row 1: Compact Menus + Integrated Browser Tabs + Window Controls */}
-        <div className="tabstrip-row">
-          <div className="tabstrip-left">
-            {brandMark}
-            <MenuBar menus={topMenus} />
-            {renderBrowserTabs(false)}
-          </div>
-
-          <div className="tabstrip-right">
-            <button
-              className={`btn btn-ghost btn-icon ${prefs.sidebarOpen ? 'active' : ''}`}
-              onClick={() => updatePrefs({ sidebarOpen: !prefs.sidebarOpen })}
-              title="Mostrar/recolher painel lateral (Ctrl+B)"
-            >
-              <PanelLeft size={15} />
-            </button>
-            <button
-              className={`btn btn-ghost btn-icon ${prefs.bottomOpen ? 'active' : ''}`}
-              onClick={() => updatePrefs({ bottomOpen: !prefs.bottomOpen })}
-              title="Mostrar/recolher painel inferior (Ctrl+J)"
-            >
-              <PanelBottom size={15} />
-            </button>
-            <button
-              className="btn btn-ghost btn-icon"
-              onClick={() =>
-                updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' })
-              }
-              title={prefs.theme === 'luanda-light' ? 'Mudar para tema escuro' : 'Mudar para tema claro'}
-            >
-              {prefs.theme === 'luanda-light' ? <Moon size={15} /> : <Sun size={15} />}
-            </button>
-            <button
-              className="btn btn-ghost btn-icon"
-              onClick={() => updatePrefs({ platformMode: 'android' })}
-              title="Pré-visualizar vista Android"
-            >
-              <Smartphone size={15} />
-            </button>
-          </div>
+      {/* VS Code Title Bar */}
+      <header className="vsc-titlebar">
+        <div className="vsc-titlebar-left">
+          {brandMark}
+          <MenuBar menus={topMenus} />
         </div>
 
-        {/* Row 2: Browser Omnibar + Execution Cluster */}
-        <div className="omnibar-row">
-          <div className="omnibar-nav">
-            <button
-              className="btn btn-ghost btn-icon"
-              onClick={() => openSidebarPanel('explorer')}
-              title={`Projecto activo: ${activeBundle.project.name}`}
-            >
-              <FolderOpen size={15} color="var(--text-muted)" />
-            </button>
-          </div>
+        <button
+          type="button"
+          className="vsc-command-box"
+          title="Paleta de Comandos e Pesquisa Rápida (Ctrl+P / Ctrl+Shift+P)"
+          onClick={() => {
+            setPaletteOpen(true);
+            setPaletteQuery('');
+          }}
+        >
+          <Search size={12} />
+          <span>
+            {activeBundle
+              ? `${activeBundle.project.name}${activeFile ? ` — ${activeFile.name}` : ''}`
+              : 'Kisonéku IDE — Pesquisar ficheiros ou > comandos'}
+          </span>
+        </button>
 
-          {/* Unified Múkanda Omnibox */}
-          <div className="omnibox" ref={targetPopoverRef} style={{ position: 'relative' }}>
+        <div className="vsc-titlebar-right">
+          <div ref={targetPopoverRef} style={{ position: 'relative' }}>
             <button
               type="button"
-              className="omnibox-path"
-              title="Navegação rápida de ficheiros (Ctrl+K)"
-              onClick={() => {
-                setPaletteOpen(true);
-                setPaletteQuery('');
-              }}
+              className="vsc-profile-chip"
+              title="Alterar linguagem de destino e língua nacional"
+              onClick={() => setTargetPopoverOpen((v) => !v)}
             >
-              <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                {activeBundle.project.name} /
-              </span>
-              <span className="omnibox-path-file">{activeFile.name}</span>
+              <span>{langProfile.name}</span>
+              <span style={{ color: 'var(--text-muted)' }}>·</span>
+              <span>{activePack.name}</span>
+              <ChevronDown size={11} />
             </button>
-
-            <div className="omnibox-chips">
-              <button
-                type="button"
-                className="omni-chip"
-                title="Configurar linguagem de programação e língua nacional"
-                onClick={() => setTargetPopoverOpen((v) => !v)}
-              >
-                <span>{langProfile.name}</span>
-                <span style={{ color: 'var(--text-muted)' }}>·</span>
-                <span>{activePack.name}</span>
-                <ChevronDown size={11} />
-              </button>
-              <button
-                type="button"
-                className="tab-close"
-                title="Pesquisar em todo o projecto"
-                onClick={() => openSidebarPanel('search')}
-              >
-                <Search size={13} />
-              </button>
-            </div>
-
             {targetPopoverOpen && (
-              <div className="target-popover">
+              <div className="target-popover" style={{ right: 0, left: 'auto', top: 'calc(100% + 6px)' }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Configuração do Projecto
+                  Perfil de Programação
                 </div>
                 <div className="form-field">
                   <label className="form-label">Linguagem de programação alvo</label>
                   <SelectMenu<ProgrammingLanguageId>
-                    value={activeBundle.project.programmingLanguage}
+                    value={activeProgLang}
                     onChange={handleProgrammingLanguageChange}
                     ariaLabel="Linguagem de programação alvo"
                     options={[
@@ -2117,82 +2731,196 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          <div className="omnibar-actions">
-            <div className="exec-cluster">
-              <button className="exec-btn run" onClick={handleRun} title="Executar programa (F5)">
-                <Play size={13} /> {snapshot.status === 'paused' ? 'Continuar' : 'Executar'}
-              </button>
-              <button className="exec-btn" onClick={handleStepOver} title="Passo seguinte (F10)">
-                <SkipForward size={13} /> Passo
-              </button>
-              <button className="exec-btn" onClick={handleStepInto} title="Entrar na função (F11)">
-                <CornerDownRight size={13} />
-              </button>
-              <button
-                className="exec-btn stop"
-                disabled={snapshot.status === 'idle'}
-                onClick={handleStop}
-                title="Parar execução"
-              >
-                <Square size={12} />
-              </button>
-              <button className="exec-btn" onClick={handleRestart} title="Reiniciar execução">
-                <RotateCcw size={12} />
-              </button>
-            </div>
-
-            <button
-              className={`btn ${isDirtyActive ? 'btn-primary' : ''}`}
-              onClick={() => handleSaveFile()}
-              title="Guardar ficheiro (Ctrl+S)"
-            >
-              <Save size={13} /> Guardar
-            </button>
-            <button className="btn" onClick={() => setExportOpen(true)} title="Pré-visualizar e exportar">
-              <FileOutput size={13} /> Exportar
-            </button>
-          </div>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-icon ${prefs.sidebarOpen ? 'active' : ''}`}
+            onClick={() => updatePrefs({ sidebarOpen: !prefs.sidebarOpen })}
+            title="Alternar painel lateral (Ctrl+B)"
+          >
+            <PanelLeft size={14} />
+          </button>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-icon ${prefs.bottomOpen ? 'active' : ''}`}
+            onClick={() => updatePrefs({ bottomOpen: !prefs.bottomOpen })}
+            title="Alternar painel inferior (Ctrl+J)"
+          >
+            <PanelBottom size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() =>
+              updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' })
+            }
+            title={prefs.theme === 'luanda-light' ? 'Mudar para tema escuro' : 'Mudar para tema claro'}
+          >
+            {prefs.theme === 'luanda-light' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => updatePrefs({ platformMode: 'android' })}
+            title="Pré-visualizar vista Android"
+          >
+            <Smartphone size={14} />
+          </button>
         </div>
       </header>
 
-      {/* Main Workspace Canvas */}
-      <div className="workspace-body">
+      {/* Main Workbench: Activity Bar + Primary Sidebar + Editor Group */}
+      <div className="vsc-workbench">
+        <nav className="vsc-activitybar" aria-label="Barra de actividades">
+          <div className="vsc-activity-group">
+            {activityItems.map((item) => {
+              const isActive = prefs.sidebarOpen && activityView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`vsc-activity-btn ${isActive ? 'active' : ''}`}
+                  title={item.label}
+                  onClick={() => {
+                    if (prefs.sidebarOpen && activityView === item.id) {
+                      updatePrefs({ sidebarOpen: false });
+                    } else {
+                      setActivityView(item.id);
+                      if (!prefs.sidebarOpen) updatePrefs({ sidebarOpen: true });
+                    }
+                  }}
+                >
+                  {item.icon}
+                </button>
+              );
+            })}
+          </div>
+          <div className="vsc-activity-group">
+            <button
+              type="button"
+              className={`vsc-activity-btn ${activeFilePath === SETTINGS_TAB ? 'active' : ''}`}
+              title="Definições (Ctrl+,)"
+              onClick={openSettingsTab}
+            >
+              <Settings size={20} strokeWidth={1.6} />
+            </button>
+          </div>
+        </nav>
+
         {prefs.sidebarOpen && (
           <>
-            <aside className="sidebar" style={{ width: prefs.sidebarWidth }}>
-              <div className="sidebar-rail">
-                {railItems.map((item) => (
-                  <button
-                    key={item.id}
-                    className={`rail-btn ${activityView === item.id ? 'active' : ''}`}
-                    title={item.label}
-                    onClick={() => setActivityView(item.id)}
-                  >
-                    {item.icon}
-                  </button>
-                ))}
-              </div>
+            <aside className="vsc-sidebar" style={{ width: prefs.sidebarWidth }}>
               {renderSidebarContent(activityView)}
             </aside>
             <div
-              className={`splitter-v ${draggingResizer === 'sidebar' ? 'dragging' : ''}`}
+              className={`vsc-resizer-v ${draggingResizer === 'sidebar' ? 'dragging' : ''}`}
               title="Arrastar para redimensionar painel lateral"
               onMouseDown={() => setDraggingResizer('sidebar')}
             />
           </>
         )}
 
-        <main className="editor-column">
-          {renderEditor()}
+        <main className="vsc-editor-group">
+          {/* VS Code Tab Bar */}
+          {openTabs.length > 0 && (
+            <div className="vsc-tabbar">
+              <div className="vsc-tabs-scroll">
+                {openTabs.map((tabPath) => {
+                  const isWelcome = tabPath === WELCOME_TAB;
+                  const isSettings = tabPath === SETTINGS_TAB;
+                  const fileObj = isWelcome || isSettings ? null : activeBundle?.files.find((f) => f.path === tabPath);
+                  if (!isWelcome && !isSettings && !fileObj) return null;
+                  const isActive = tabPath === activeFilePath;
+                  const isDirty = !isWelcome && !isSettings && dirtyFiles.has(tabPath);
+                  const title = isWelcome ? 'Bem-vindo' : isSettings ? 'Definições' : fileObj!.name;
+                  return (
+                    <div
+                      key={tabPath}
+                      className={`vsc-tab ${isActive ? 'active' : ''}`}
+                      onClick={() => setActiveFilePath(tabPath)}
+                      title={isWelcome ? 'Bem-vindo' : isSettings ? 'Definições' : fileObj!.path}
+                    >
+                      {isSettings ? (
+                        <Settings size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
+                      ) : (
+                        <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
+                      )}
+                      <span>{title}</span>
+                      {isDirty && <span className="tab-dirty-dot" title="Alterações por guardar" />}
+                      <button
+                        type="button"
+                        className="vsc-tab-close"
+                        title="Fechar separador"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeTab(tabPath);
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {activeFile && (
+                <div className="vsc-tabbar-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    title="Executar programa (F5)"
+                    onClick={handleRun}
+                  >
+                    <Play size={14} color="var(--status-ok)" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    title="Depurar passo a passo (F10)"
+                    onClick={handleStepOver}
+                  >
+                    <SkipForward size={14} />
+                  </button>
+                  {snapshot.status !== 'idle' && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      title="Parar execução"
+                      onClick={handleStop}
+                    >
+                      <Square size={12} color="var(--status-err)" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`btn btn-ghost btn-icon ${isDirtyActive ? 'active' : ''}`}
+                    title="Guardar ficheiro (Ctrl+S)"
+                    onClick={() => handleSaveFile()}
+                  >
+                    <Save size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    title="Exportar código"
+                    onClick={() => setExportOpen(true)}
+                  >
+                    <FileOutput size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="vsc-editor-viewport">{renderMainContentArea()}</div>
 
           {prefs.bottomOpen && (
             <>
               <div
-                className={`splitter-h ${draggingResizer === 'bottom' ? 'dragging' : ''}`}
+                className={`vsc-resizer-h ${draggingResizer === 'bottom' ? 'dragging' : ''}`}
                 title="Arrastar para redimensionar painel inferior"
                 onMouseDown={() => setDraggingResizer('bottom')}
               />
-              <section className="bottom-dock" style={{ height: prefs.bottomHeight }}>
+              <section className="vsc-panel" style={{ height: prefs.bottomHeight }}>
                 <div className="dock-tabs">
                   <div className="dock-tab-list">
                     <button
@@ -2226,15 +2954,13 @@ export const App: React.FC = () => {
                       <History size={13} /> Histórico
                     </button>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <button
-                      className="tab-close"
-                      title="Recolher painel inferior (Ctrl+J)"
-                      onClick={() => updatePrefs({ bottomOpen: false })}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
+                  <button
+                    className="tab-close"
+                    title="Recolher painel inferior (Ctrl+J)"
+                    onClick={() => updatePrefs({ bottomOpen: false })}
+                  >
+                    <X size={13} />
+                  </button>
                 </div>
 
                 <div className="dock-body">
@@ -2249,102 +2975,189 @@ export const App: React.FC = () => {
         </main>
       </div>
 
-      {/* Subtle Bottom Status Strip with Quick Dock Toggles */}
-      <footer className="statusbar">
+      {/* VS Code 22px Status Bar */}
+      <footer className="vsc-statusbar">
         <div className="statusbar-group">
           <button
-            className={`status-dock-pill ${prefs.bottomOpen && bottomTab === 'console' ? 'active' : ''}`}
-            onClick={() => openBottomDockTab('console')}
+            type="button"
+            className="vsc-status-item"
+            title={activeBundle ? `Pasta: ${activeBundle.rootPath ?? activeBundle.project.name}` : 'Abrir Pasta'}
+            onClick={() => void handleOpenFolder()}
           >
-            <Terminal size={12} /> Consola
+            <FolderOpen size={12} />
+            <span>{activeBundle ? activeBundle.project.name : 'Sem pasta'}</span>
           </button>
           <button
-            className={`status-dock-pill ${prefs.bottomOpen && bottomTab === 'problems' ? 'active' : ''}`}
+            type="button"
+            className="vsc-status-item"
             onClick={() => openBottomDockTab('problems')}
+            title="Abrir painel de Problemas"
           >
-            <AlertTriangle size={12} /> {errorCount} erro(s) · {warnCount} aviso(s)
+            <AlertTriangle size={12} />
+            <span>{errorCount}</span>
+            <span style={{ opacity: 0.7 }}>·</span>
+            <span>{warnCount}</span>
           </button>
           <button
-            className={`status-dock-pill ${prefs.bottomOpen && bottomTab === 'inspector' ? 'active' : ''}`}
-            onClick={() => openBottomDockTab('inspector')}
+            type="button"
+            className="vsc-status-item"
+            onClick={() => openBottomDockTab('console')}
+            title="Abrir Consola"
           >
-            <Bug size={12} /> Inspector
+            <Terminal size={12} />
+            <span>{translateExecutionStatus(snapshot.status)}</span>
           </button>
-          <span>Estado: {translateExecutionStatus(snapshot.status)}</span>
         </div>
 
         <div className="statusbar-group">
-          <span>{activePack.name} · {activeVariant.region}</span>
-          <span>
-            Lin {cursorPos.line}, Col {cursorPos.col}
-          </span>
-          <span>{prefs.fontSize}px</span>
-          <span>
-            {hostInfo.isTauri
-              ? 'Tauri 2'
-              : hostInfo.serverOnline
-                ? 'Disco local'
-                : 'Autónomo'}
+          {activeFile && (
+            <>
+              <span className="vsc-status-item" style={{ cursor: 'default' }}>
+                Ln {cursorPos.line}, Col {cursorPos.col}
+              </span>
+              <span className="vsc-status-item" style={{ cursor: 'default' }}>
+                Espaços: {prefs.tabSize}
+              </span>
+            </>
+          )}
+          <button
+            type="button"
+            className="vsc-status-item"
+            onClick={() => setTargetPopoverOpen((v) => !v)}
+            title="Alterar linguagem de destino"
+          >
+            <span>{langProfile.name}</span>
+          </button>
+          <button
+            type="button"
+            className="vsc-status-item"
+            onClick={() => openSidebarPanel('lexicon')}
+            title="Alterar língua nacional e variante"
+          >
+            <span>{activePack.name} · {activeVariant.region}</span>
+          </button>
+          <span className="vsc-status-item" style={{ cursor: 'default' }}>
+            {hostInfo.isTauri ? `Tauri 2` : hostInfo.serverOnline ? 'Disco local' : 'Web'}
           </span>
         </div>
       </footer>
 
       <ExportModal
-        open={exportOpen}
-        sourceCode={activeFile.content}
-        sourceFileName={activeFile.name}
-        defaultTarget={activeBundle.project.programmingLanguage}
+        open={exportOpen && Boolean(activeFile)}
+        sourceCode={activeFile?.content ?? ''}
+        sourceFileName={activeFile?.name ?? 'principal.muk'}
+        sourceLanguage={activeProgLang}
+        defaultTarget={activeProgLang}
         variant={activeVariant}
-        dependencies={activeBundle.project.dependencies}
+        dependencies={activeBundle?.project.dependencies ?? []}
         hostInfo={hostInfo}
         onClose={() => setExportOpen(false)}
       />
 
-      {/* Quick Omnibox / File Switcher Modal (Ctrl+K) */}
+      {/* VS Code Command Palette & Quick Open (Ctrl+P / Ctrl+Shift+P) */}
       {paletteOpen && (
         <div className="modal-backdrop" onClick={() => setPaletteOpen(false)}>
           <div
             role="dialog"
             aria-modal="true"
             className="modal-panel"
-            style={{ maxWidth: 480, marginBottom: '20vh' }}
+            style={{ maxWidth: 540, marginBottom: '22vh' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-hairline)' }}>
+            <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
               <input
                 className="field-input"
-                placeholder="Ir para ficheiro no projecto..."
+                placeholder="Digite o nome de um ficheiro ou '>' para ver comandos..."
                 value={paletteQuery}
                 onChange={(e) => setPaletteQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setPaletteOpen(false);
+                  if (e.key === 'Enter' && isCommandMode && matchingCommands.length > 0) {
+                    matchingCommands[0].action();
+                    setPaletteOpen(false);
+                  }
                 }}
                 autoFocus
               />
             </div>
-            <div style={{ padding: 8, maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {paletteMatches.map((f) => (
-                <button
-                  key={f.path}
-                  className={`file-row ${f.path === activeFile.path ? 'active' : ''}`}
-                  style={{ border: 'none', width: '100%', textAlign: 'left' }}
-                  onClick={() => {
-                    handleSelectFile(f.path);
-                    setPaletteOpen(false);
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Code2 size={14} color="var(--accent)" /> {f.name}
-                  </span>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {f.path === activeBundle.project.entryFile ? 'Principal' : '.muk'}
-                  </span>
-                </button>
-              ))}
-              {paletteMatches.length === 0 && (
-                <div style={{ padding: 12, fontSize: 12, color: 'var(--text-muted)' }}>
-                  Nenhum ficheiro encontrado.
-                </div>
+            <div style={{ padding: 6, maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {isCommandMode ? (
+                matchingCommands.length > 0 ? (
+                  matchingCommands.map((cmd) => (
+                    <button
+                      key={cmd.id}
+                      type="button"
+                      className="file-row"
+                      style={{ border: 'none', width: '100%', textAlign: 'left' }}
+                      onClick={() => {
+                        cmd.action();
+                        setPaletteOpen(false);
+                      }}
+                    >
+                      <span style={{ fontSize: 12.5 }}>{cmd.label}</span>
+                      {cmd.shortcut && <kbd className="vsc-kbd">{cmd.shortcut}</kbd>}
+                    </button>
+                  ))
+                ) : (
+                  <div style={{ padding: 12, fontSize: 12, color: 'var(--text-muted)' }}>
+                    Nenhum comando encontrado.
+                  </div>
+                )
+              ) : (
+                <>
+                  {paletteFileMatches.map((f) => (
+                    <button
+                      key={f.path}
+                      type="button"
+                      className={`file-row ${f.path === activeFile?.path ? 'active' : ''}`}
+                      style={{ border: 'none', width: '100%', textAlign: 'left' }}
+                      onClick={() => {
+                        handleSelectFile(f.path);
+                        setPaletteOpen(false);
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Code2 size={14} color="var(--accent)" /> {f.path}
+                      </span>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {f.path === activeBundle?.project.entryFile ? 'Principal' : '.muk'}
+                      </span>
+                    </button>
+                  ))}
+                  {!activeBundle && paletteRecentMatches.length > 0 && (
+                    <>
+                      <div style={{ padding: '4px 9px', fontSize: 10.5, textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
+                        Pastas Recentes
+                      </div>
+                      {paletteRecentMatches.map((r) => (
+                        <button
+                          key={`${r.id}-${r.path}`}
+                          type="button"
+                          className="file-row"
+                          style={{ border: 'none', width: '100%', textAlign: 'left' }}
+                          onClick={() => {
+                            void handleOpenRecent(r);
+                            setPaletteOpen(false);
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <FolderOpen size={14} color="var(--accent)" /> {r.name}
+                          </span>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>
+                            {r.path}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {paletteFileMatches.length === 0 && (!activeBundle ? paletteRecentMatches.length === 0 : true) && (
+                    <div style={{ padding: 12, fontSize: 12, color: 'var(--text-muted)' }}>
+                      {activeBundle
+                        ? 'Nenhum ficheiro encontrado.'
+                        : 'Nenhuma pasta aberta. Digite ">" para ver todos os comandos.'}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -2368,7 +3181,7 @@ export const App: React.FC = () => {
               </p>
               <p style={{ margin: 0 }}>
                 Formato de código: <code>.muk</code> · Ficheiro de projecto: <code>.mukproj</code> · Multiplataforma
-                nativa (Windows e Android via Tauri 2).
+                nativa (Windows, Linux e Android via Tauri 2).
               </p>
             </div>
             <div className="modal-footer">
@@ -2382,7 +3195,7 @@ export const App: React.FC = () => {
 
       <NewProjectDialog
         open={newProjDialogOpen}
-        defaultProgLang={activeBundle.project.programmingLanguage}
+        defaultProgLang={activeProgLang}
         defaultNationalLangId={activePack.id}
         defaultVariantId={activeVariant.id}
         packs={packs}
@@ -2391,8 +3204,8 @@ export const App: React.FC = () => {
       />
 
       <NewFileDialog
-        open={newFileDialogOpen}
-        existingNames={activeBundle.files.map((f) => f.name)}
+        open={newFileDialogOpen && Boolean(activeBundle)}
+        existingNames={activeBundle?.files.map((f) => f.name) ?? []}
         onClose={() => setNewFileDialogOpen(false)}
         onCreate={handleCreateFile}
       />

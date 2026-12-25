@@ -26,10 +26,12 @@ test('Executa kusoneka("Olá mundo") directamente em Kimbundu', () => {
 
 test('Suporta variantes linguísticas independentes (kiri vs kidi)', () => {
   const code = `
-kulunda ok = kiri
-mbe ok kuyantika
-  kusoneka("Aceite na variante clássica")
-kuzuba`;
+mukanda "Variantes" {
+  kulunda ok = kiri
+  mbe ok {
+    kusoneka("Aceite na variante clássica")
+  }
+}`;
   const { ast, diagnostics } = parseSource(code, kimbunduClassica, 'portugol');
   assert.equal(diagnostics.filter((d) => d.severity === 'error').length, 0);
   const snap = new MukandaVM(ast).run();
@@ -75,11 +77,11 @@ kusoneka("Olá", nome, dobro)`;
 
 test('Funções, ciclos e bibliotecas Múkanda funcionam correctamente', () => {
   const code = `
-kuzombela "mukanda.matematica"
-kubanga hip(a, b) kuyantika
-  kuvutuka raiz(potencia(a, 2) + potencia(b, 2))
-kuzuba
-kusoneka(hip(3, 4))`;
+kuzombela "mukanda.matematica";
+kubanga hip(a, b) {
+  kuvutuka raiz(potencia(a, 2) + potencia(b, 2));
+}
+kusoneka(hip(3, 4));`;
   const { ast, diagnostics } = parseSource(code, kimbunduLuanda, 'csharp');
   assert.equal(diagnostics.length, 0);
   const snap = new MukandaVM(ast).run();
@@ -95,7 +97,7 @@ mbe x > 3 kuyantika
 mukua kuyantika
   kusoneka("Menor")
 kuzuba`;
-  const { ast } = parseSource(code, kimbunduLuanda, 'python');
+  const { ast } = parseSource(code, kimbunduLuanda, 'visualg');
 
   const py = exportToLanguage(ast, 'python', 'teste.muk');
   assert.equal(py.suggestedFileName, 'teste.py');
@@ -131,9 +133,11 @@ test('Formatador indenta blocos Kimbundu correctamente', () => {
 });
 
 test('Todos os exercícios têm exemplos de solução executáveis válidos', () => {
-  assert.equal(EXERCISES.length, 4);
-  const sol3 = `mukanda "Contagem"\nkulandula i = 1..4 kuyantika\n  kusoneka(i)\nkuzuba`;
-  const { ast } = parseSource(sol3, kimbunduLuanda, 'python');
+  assert.ok(EXERCISES.length >= 6);
+  const solPy = `kulandula i = 1..4:\n  kusoneka(i)`;
+  const { ast } = parseSource(solPy, kimbunduLuanda, 'python');
   const snap = new MukandaVM(ast).run();
-  assert.deepEqual(snap.output, EXERCISES[2].expectedOutputLines);
+  const pyEx = EXERCISES.find((e) => e.id === 'exer-py-2');
+  assert.ok(pyEx);
+  assert.deepEqual(snap.output, pyEx.expectedOutputLines);
 });

@@ -6,9 +6,23 @@ export interface LexResult {
   diagnostics: Diagnostic[];
 }
 
-const TWO_CHAR_OPS = new Set(['==', '!=', '<=', '>=', '&&', '||', '..']);
+const TWO_CHAR_OPS = new Set([
+  '==',
+  '!=',
+  '<=',
+  '>=',
+  '&&',
+  '||',
+  '..',
+  '++',
+  '--',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+]);
 const ONE_CHAR_OPS = new Set(['+', '-', '*', '/', '%', '=', '<', '>', '!']);
-const PUNCT_CHARS = new Set(['(', ')', '{', '}', '[', ']', ',', ':', ';', '.']);
+const PUNCT_CHARS = new Set(['(', ')', '{', '}', '[', ']', ',', ':', ';', '.', '$']);
 
 export function tokenize(source: string, variant: NationalLanguageVariant): LexResult {
   const keywordMap = buildKeywordMap(variant);
@@ -56,9 +70,17 @@ export function tokenize(source: string, variant: NationalLanguageVariant): LexR
 
     // Line comments (# or //)
     if (ch === '#' || (ch === '/' && peek(1) === '/')) {
+      const startLine = line;
+      const startCol = column;
+      let commentVal = '';
       while (idx < source.length && peek() !== '\n') {
-        advance();
+        commentVal += advance();
       }
+      tokens.push({
+        type: 'COMMENT',
+        value: commentVal,
+        span: { line: startLine, column: startCol, endLine: line, endColumn: column },
+      });
       continue;
     }
 
@@ -66,17 +88,15 @@ export function tokenize(source: string, variant: NationalLanguageVariant): LexR
     if (ch === '/' && peek(1) === '*') {
       const startLine = line;
       const startCol = column;
-      advance();
-      advance();
+      let commentVal = advance() + advance();
       let closed = false;
       while (idx < source.length) {
         if (peek() === '*' && peek(1) === '/') {
-          advance();
-          advance();
+          commentVal += advance() + advance();
           closed = true;
           break;
         }
-        advance();
+        commentVal += advance();
       }
       if (!closed) {
         diagnostics.push({
@@ -90,6 +110,12 @@ export function tokenize(source: string, variant: NationalLanguageVariant): LexR
           column: startCol,
           endLine: line,
           endColumn: column,
+        });
+      } else {
+        tokens.push({
+          type: 'COMMENT',
+          value: commentVal,
+          span: { line: startLine, column: startCol, endLine: line, endColumn: column },
         });
       }
       continue;

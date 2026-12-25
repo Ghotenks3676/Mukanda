@@ -93,6 +93,44 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown) {
   res.end(body);
 }
 
+function safeRelPath(rel: string): string {
+  return rel
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((seg) => seg.trim())
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .map((seg) => safeFileName(seg))
+    .join('/');
+}
+
+function collectProjectEntries(
+  baseDir: string,
+  relPrefix = ''
+): { files: MukCodeFile[]; folders: string[] } {
+  const files: MukCodeFile[] = [];
+  const folders: string[] = [];
+  const entries = fs.readdirSync(baseDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+    const full = path.join(baseDir, entry.name);
+    if (entry.isDirectory()) {
+      folders.push(rel);
+      const nested = collectProjectEntries(full, rel);
+      folders.push(...nested.folders);
+      files.push(...nested.files);
+    } else if (entry.name.endsWith('.muk')) {
+      const stat = fs.statSync(full);
+      files.push({
+        path: rel,
+        name: entry.name,
+        content: fs.readFileSync(full, 'utf8'),
+        updatedAt: stat.mtime.toISOString(),
+      });
+    }
+  }
+  return { files, folders };
+}
+
 function listProjectsFromDisk(): ProjectBundle[] {
   const dirs = fs.readdirSync(WORKSPACE_ROOT, { withFileTypes: true }).filter((d) => d.isDirectory());
   const bundles: ProjectBundle[] = [];
@@ -105,20 +143,12 @@ function listProjectsFromDisk(): ProjectBundle[] {
 
     try {
       const projData = JSON.parse(fs.readFileSync(path.join(projDir, projFile), 'utf8'));
-      const files: MukCodeFile[] = [];
-      for (const entry of entries) {
-        if (!entry.endsWith('.muk')) continue;
-        const full = path.join(projDir, entry);
-        const stat = fs.statSync(full);
-        files.push({
-          path: entry,
-          name: entry,
-          content: fs.readFileSync(full, 'utf8'),
-          updatedAt: stat.mtime.toISOString(),
-        });
-      }
+      const { files, folders } = collectProjectEntries(projDir);
+      const mergedFolders = Array.from(
+        new Set([...(Array.isArray(projData.folders) ? projData.folders : []), ...folders])
+      ).sort();
       if (files.length > 0) {
-        bundles.push({ project: projData, files });
+        bundles.push({ project: { ...projData, folders: mergedFolders }, files });
       }
     } catch {
       // skip invalid folder
@@ -131,22 +161,45 @@ function writeProjectToDisk(bundle: ProjectBundle) {
   const folder = path.join(WORKSPACE_ROOT, safeId(bundle.project.id));
   fs.mkdirSync(folder, { recursive: true });
 
-  // Clean stale .muk / .mukproj files inside this project folder
-  const validFiles = new Set(bundle.files.map((f) => safeFileName(f.name)));
+  // Clean stale .mukproj files inside root
   const projFileName = `${safeFileName(bundle.project.name || bundle.project.id)}.mukproj`;
-
   for (const existing of fs.readdirSync(folder)) {
     if (existing.endsWith('.mukproj') && existing !== projFileName) {
       fs.unlinkSync(path.join(folder, existing));
     }
-    if (existing.endsWith('.muk') && !validFiles.has(existing)) {
-      fs.unlinkSync(path.join(folder, existing));
+  }
+
+  // Ensure all declared folders exist
+  const declaredFolders: string[] = Array.isArray((bundle.project as { folders?: string[] }).folders)
+    ? (bundle.project as { folders?: string[] }).folders!
+    : [];
+  for (const f of declaredFolders) {
+    const clean = safeRelPath(f);
+    if (clean) {
+      fs.mkdirSync(path.join(folder, clean), { recursive: true });
+    }
+  }
+
+  // Clean stale .muk files recursively
+  const validRelPaths = new Set(bundle.files.map((f) => safeRelPath(f.path || f.name)));
+  const existingEntries = collectProjectEntries(folder);
+  for (const oldFile of existingEntries.files) {
+    if (!validRelPaths.has(safeRelPath(oldFile.path))) {
+      try {
+        fs.unlinkSync(path.join(folder, oldFile.path));
+      } catch {
+        // ignore
+      }
     }
   }
 
   fs.writeFileSync(path.join(folder, projFileName), JSON.stringify(bundle.project, null, 2), 'utf8');
   for (const file of bundle.files) {
-    fs.writeFileSync(path.join(folder, safeFileName(file.name)), file.content, 'utf8');
+    const rel = safeRelPath(file.path || file.name);
+    if (!rel) continue;
+    const dest = path.join(folder, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, file.content, 'utf8');
   }
 }
 
@@ -211,6 +264,122 @@ const server = http.createServer(async (req, res) => {
       fs.rmSync(folder, { recursive: true, force: true });
     }
     sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  if (url.pathname === '/api/fs/open-dir' && method === 'POST') {
+    try {
+      const body = (await readJsonBody(req)) as { path?: string };
+      const targetDir = (body.path ?? '').trim();
+      if (!targetDir || !fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+        sendJson(res, 400, { error: 'A pasta indicada não existe ou não é acessível.' });
+        return;
+      }
+      const { files, folders } = collectProjectEntries(targetDir);
+      const entries = fs.readdirSync(targetDir);
+      const projFile = entries.find((e) => e.endsWith('.mukproj'));
+      const folderName = path.basename(targetDir);
+      let project: Record<string, unknown>;
+      if (projFile) {
+        project = JSON.parse(fs.readFileSync(path.join(targetDir, projFile), 'utf8'));
+      } else {
+        project = {
+          format: 'mukproj',
+          version: '1.0',
+          id: `disk-${safeId(folderName.toLowerCase())}`,
+          name: folderName,
+          description: `Pasta aberta de ${targetDir}`,
+          programmingLanguage: 'python',
+          nationalLanguageId: 'kimbundu',
+          variantId: 'kimbundu-luanda',
+          entryFile: files[0]?.path ?? '',
+          folders: [],
+          rootPath: targetDir,
+          dependencies: [],
+          settings: { fontSize: 14, tabSize: 2, autoFormatOnSave: false, showInlineHints: true },
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      project.rootPath = targetDir;
+      const merged = Array.from(
+        new Set([...(Array.isArray(project.folders) ? (project.folders as string[]) : []), ...folders])
+      ).sort();
+      project.folders = merged;
+      sendJson(res, 200, { project, files, rootPath: targetDir, storageMode: 'disk' });
+    } catch (err) {
+      sendJson(res, 500, { error: String(err) });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/fs/save-file' && method === 'POST') {
+    try {
+      const body = (await readJsonBody(req)) as { rootPath?: string; relPath?: string; content?: string };
+      if (!body.rootPath || !body.relPath) {
+        sendJson(res, 400, { error: 'Parâmetros em falta.' });
+        return;
+      }
+      const rel = safeRelPath(body.relPath);
+      const dest = path.join(body.rootPath, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, body.content ?? '', 'utf8');
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendJson(res, 500, { error: String(err) });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/fs/mkdir' && method === 'POST') {
+    try {
+      const body = (await readJsonBody(req)) as { rootPath?: string; relPath?: string };
+      if (!body.rootPath || !body.relPath) {
+        sendJson(res, 400, { error: 'Parâmetros em falta.' });
+        return;
+      }
+      const dest = path.join(body.rootPath, safeRelPath(body.relPath));
+      fs.mkdirSync(dest, { recursive: true });
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendJson(res, 500, { error: String(err) });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/fs/rename' && method === 'POST') {
+    try {
+      const body = (await readJsonBody(req)) as { rootPath?: string; oldRel?: string; newRel?: string };
+      if (!body.rootPath || !body.oldRel || !body.newRel) {
+        sendJson(res, 400, { error: 'Parâmetros em falta.' });
+        return;
+      }
+      const oldP = path.join(body.rootPath, safeRelPath(body.oldRel));
+      const newP = path.join(body.rootPath, safeRelPath(body.newRel));
+      fs.mkdirSync(path.dirname(newP), { recursive: true });
+      fs.renameSync(oldP, newP);
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendJson(res, 500, { error: String(err) });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/fs/delete' && method === 'POST') {
+    try {
+      const body = (await readJsonBody(req)) as { rootPath?: string; relPath?: string };
+      if (!body.rootPath || !body.relPath) {
+        sendJson(res, 400, { error: 'Parâmetros em falta.' });
+        return;
+      }
+      const target = path.join(body.rootPath, safeRelPath(body.relPath));
+      if (fs.existsSync(target)) {
+        fs.rmSync(target, { recursive: true, force: true });
+      }
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendJson(res, 500, { error: String(err) });
+    }
     return;
   }
 

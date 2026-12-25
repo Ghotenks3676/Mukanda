@@ -66,8 +66,19 @@ jobs:
           CI: "true"
         run: npx tauri android init --ci
 
+      - name: Verificar configuração de assinatura Android
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Configurar assinatura Android via GitHub Secrets (quando definida)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: steps.signing.outputs.has_keystore == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -80,25 +91,21 @@ jobs:
             > apps/ide/src-tauri/gen/android/keystore.properties
           node scripts/configure-android-signing.mjs
 
-      - name: Compilar APK assinado (produção)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Compilar APK assinado e AAB (produção)
+        if: steps.signing.outputs.has_keystore == 'true'
         working-directory: apps/ide
         env:
           CI: "true"
-        run: npx tauri android build --apk --ci
+        run: |
+          npx tauri android build --apk --ci
+          npx tauri android build --aab --ci
 
-      - name: Compilar APK de testes (debug) quando sem secrets de lançamento
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
+      - name: Compilar APK instalável (debug-signed) quando sem keystore
+        if: steps.signing.outputs.has_keystore == 'false'
         working-directory: apps/ide
         env:
           CI: "true"
         run: npx tauri android build --apk --debug --ci
-
-      - name: Compilar AAB (Android App Bundle para Play Store)
-        working-directory: apps/ide
-        env:
-          CI: "true"
-        run: npx tauri android build --aab --ci
 
       - name: Publicar APK como artefacto
         uses: actions/upload-artifact@v4
@@ -107,9 +114,10 @@ jobs:
           path: apps/ide/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
-      - name: Publicar AAB como artefacto
+      - name: Publicar AAB como artefacto (quando disponível)
+        if: steps.signing.outputs.has_keystore == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: kisoneku-android-aab
           path: apps/ide/src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
-          if-no-files-found: error
+          if-no-files-found: warn

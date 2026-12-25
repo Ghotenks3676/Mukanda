@@ -104,6 +104,8 @@ export interface MukProjFile {
   nationalLanguageId: string;
   variantId: string;
   entryFile: string;
+  folders?: string[];
+  rootPath?: string;
   dependencies: string[];
   settings: ProjectSettings;
   createdAt: string;

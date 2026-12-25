@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { MukCodeFile, MukProjFile, NationalLanguagePack } from '@mukanda/core';
+import type { MukCodeFile, MukProjFile, NationalLanguagePack, ProgrammingLanguageId } from '@mukanda/core';
 import { DEFAULT_NATIONAL_LANGUAGES } from '@mukanda/core';
 import type {
   FileHistoryEntry,
@@ -7,14 +7,19 @@ import type {
   IdePreferences,
   LearningProgress,
   ProjectBundle,
+  RecentWorkspaceEntry,
 } from '../types/ide';
 
-const LS_PROJECTS_KEY = 'kisoneku.projects.v1';
-const LS_ACTIVE_PROJECT_KEY = 'kisoneku.activeProjectId.v1';
+const LS_PROJECTS_KEY = 'kisoneku.projects.v2';
+const LS_ACTIVE_PROJECT_KEY = 'kisoneku.activeProjectId.v2';
+const LS_RECENTS_KEY = 'kisoneku.recents.v1';
 const LS_LEXICONS_KEY = 'kisoneku.lexicons.v1';
-const LS_PREFS_KEY = 'kisoneku.prefs.v1';
+const LS_PREFS_KEY = 'kisoneku.prefs.v2';
 const LS_PROGRESS_KEY = 'kisoneku.progress.v1';
 const LS_HISTORY_KEY = 'kisoneku.history.v1';
+
+// In-memory FileSystemDirectoryHandle map for File System Access API (Chrome/Edge web mode)
+const browserDirHandles = new Map<string, FileSystemDirectoryHandle>();
 
 export const DEFAULT_PREFS: IdePreferences = {
   theme: 'kisoneku-dark',
@@ -23,10 +28,17 @@ export const DEFAULT_PREFS: IdePreferences = {
   tabSize: 2,
   autoFormatOnSave: false,
   showInlineHints: true,
+  showWelcomeOnStartup: true,
+  autoSave: false,
+  wordWrap: false,
+  showLineNumbers: true,
+  minimap: false,
+  autoOpenConsoleOnRun: true,
+  autoOpenProblemsOnError: true,
   sidebarOpen: true,
   sidebarWidth: 268,
-  bottomOpen: true,
-  bottomHeight: 205,
+  bottomOpen: false,
+  bottomHeight: 210,
 };
 
 export const DEFAULT_PROGRESS: LearningProgress = {
@@ -40,69 +52,8 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-export function createStarterProjectBundle(): ProjectBundle {
-  const now = new Date().toISOString();
-  const project: MukProjFile = {
-    format: 'mukproj',
-    version: '1.0',
-    id: 'proj-mukanda-inicio',
-    name: 'PrimeiroProjecto',
-    description: 'Projecto inicial da Kisonéku IDE em Kimbundu.',
-    programmingLanguage: 'python',
-    nationalLanguageId: 'kimbundu',
-    variantId: 'kimbundu-luanda',
-    entryFile: 'principal.muk',
-    dependencies: ['mukanda.matematica'],
-    settings: {
-      fontSize: 14,
-      tabSize: 2,
-      autoFormatOnSave: false,
-      showInlineHints: true,
-    },
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  const files: MukCodeFile[] = [
-    {
-      path: 'principal.muk',
-      name: 'principal.muk',
-      updatedAt: now,
-      content: `mukanda "SaudacaoMukanda"
-# Escreva em língua nacional e execute sem precisar de sintaxe convencional
-
-kusoneka("Olá mundo! Bem-vindo à Kisonéku IDE.")
-
-kulunda nome: kizuelu = "Luanda"
-kulunda nota: monde = 16
-
-mbe nota >= 14 kuyantika
-  kusoneka("Excelente desempenho em", nome)
-mukua kuyantika
-  kusoneka("Continue a praticar!")
-kuzuba
-`,
-    },
-    {
-      path: 'tabuada.muk',
-      name: 'tabuada.muk',
-      updatedAt: now,
-      content: `mukanda "TabuadaKimbundu"
-kuzombela "mukanda.matematica"
-
-kulunda base: monde = 5
-kusoneka("Tabuada do", base)
-
-kulandula i = 1..5 kuyantika
-  kusoneka(base, "x", i, "=", base * i)
-kuzuba
-
-kusoneka("Raiz de 81 =", raiz(81))
-`,
-    },
-  ];
-
-  return { project, files };
+export function supportsBrowserDirPicker(): boolean {
+  return typeof window !== 'undefined' && typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function';
 }
 
 export async function probeHostServer(): Promise<HostToolchainInfo> {
@@ -135,7 +86,7 @@ export async function probeHostServer(): Promise<HostToolchainInfo> {
   }
 
   try {
-    const res = await fetch('/api/health', { signal: AbortSignal.timeout(4000) });
+    const res = await fetch('/api/health', { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error('offline');
     const data = await res.json();
     return {
@@ -158,29 +109,31 @@ export async function probeHostServer(): Promise<HostToolchainInfo> {
   }
 }
 
+/**
+ * Loads only REAL user-created/opened workspaces.
+ * Never injects fake/starter demo projects — starts blank like VS Code!
+ */
 export async function loadProjects(serverOnline: boolean): Promise<ProjectBundle[]> {
   if (isTauriRuntime()) {
     try {
       const list = await invoke<ProjectBundle[]>('list_projects');
-      if (Array.isArray(list) && list.length > 0) {
-        localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(list));
+      if (Array.isArray(list)) {
         return list;
       }
     } catch {
-      // Fallback below
+      // fall through
     }
   } else if (serverOnline) {
     try {
       const res = await fetch('/api/projects');
       if (res.ok) {
         const list = (await res.json()) as ProjectBundle[];
-        if (Array.isArray(list) && list.length > 0) {
-          localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(list));
+        if (Array.isArray(list)) {
           return list;
         }
       }
     } catch {
-      // Fallback to localStorage
+      // fall through
     }
   }
 
@@ -188,23 +141,346 @@ export async function loadProjects(serverOnline: boolean): Promise<ProjectBundle
     const raw = localStorage.getItem(LS_PROJECTS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as ProjectBundle[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        if (serverOnline) {
-          await Promise.all(parsed.map((b) => saveProjectToServer(b)));
-        }
-        return parsed;
-      }
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch {
     // ignore corrupt cache
   }
+  return [];
+}
 
-  const starter = [createStarterProjectBundle()];
-  localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(starter));
-  if (serverOnline) {
-    await saveProjectToServer(starter[0]);
+/**
+ * Opens native OS folder picker (Tauri desktop) and returns the selected absolute path.
+ */
+export async function pickFolderNative(title = 'Abrir Pasta'): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const picked = await invoke<string | null>('pick_folder_dialog', { title });
+    return picked ?? null;
+  } catch {
+    return null;
   }
-  return starter;
+}
+
+/**
+ * Opens a real directory path on disk (Tauri desktop or desktop-server).
+ */
+export async function openDirectoryAtPath(
+  dirPath: string,
+  serverOnline: boolean
+): Promise<ProjectBundle> {
+  if (isTauriRuntime()) {
+    return await invoke<ProjectBundle>('open_directory', { path: dirPath });
+  }
+  if (serverOnline) {
+    const res = await fetch('/api/fs/open-dir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: dirPath }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? 'Falha ao abrir pasta.');
+    return data as ProjectBundle;
+  }
+  throw new Error('Acesso directo por caminho não disponível neste navegador.');
+}
+
+async function readBrowserDirectoryRecursive(
+  dirHandle: FileSystemDirectoryHandle,
+  prefix = '',
+  files: MukCodeFile[] = [],
+  folders: string[] = []
+): Promise<{ files: MukCodeFile[]; folders: string[]; mukproj: MukProjFile | null }> {
+  let mukproj: MukProjFile | null = null;
+  const IGNORED = new Set(['.git', 'node_modules', 'target', 'dist', '.vite', '__pycache__']);
+  const ALLOWED = new Set(['muk', 'py', 'cs', 'alg', 'por', 'txt', 'md', 'json', 'toml']);
+
+  const iter = (dirHandle as unknown as {
+    values: () => AsyncIterable<FileSystemHandle>;
+  }).values();
+
+  for await (const entry of iter) {
+    if (files.length >= 400) break;
+    if (entry.kind === 'directory') {
+      if (IGNORED.has(entry.name)) continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      folders.push(rel);
+      const sub = await readBrowserDirectoryRecursive(
+        entry as FileSystemDirectoryHandle,
+        rel,
+        files,
+        folders
+      );
+      if (sub.mukproj && !mukproj) mukproj = sub.mukproj;
+    } else if (entry.kind === 'file') {
+      const fh = entry as FileSystemFileHandle;
+      if (entry.name.endsWith('.mukproj') && !prefix) {
+        try {
+          const text = await (await fh.getFile()).text();
+          mukproj = JSON.parse(text) as MukProjFile;
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      const ext = entry.name.split('.').pop()?.toLowerCase() ?? '';
+      if (!ALLOWED.has(ext)) continue;
+      try {
+        const f = await fh.getFile();
+        if (f.size > 2 * 1024 * 1024) continue;
+        const content = await f.text();
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        files.push({
+          path: rel,
+          name: entry.name,
+          content,
+          updatedAt: new Date(f.lastModified).toISOString(),
+        });
+      } catch {
+        // ignore unreadable
+      }
+    }
+  }
+  return { files, folders, mukproj };
+}
+
+/**
+ * Opens a real directory from the user's device using File System Access API (Web/Chromium).
+ */
+export async function pickDirectoryBrowser(): Promise<ProjectBundle | null> {
+  if (!supportsBrowserDirPicker()) return null;
+  const picker = (window as unknown as {
+    showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+  }).showDirectoryPicker;
+  const handle = await picker({ mode: 'readwrite' });
+  const { files, folders, mukproj } = await readBrowserDirectoryRecursive(handle);
+  const now = new Date().toISOString();
+  const id = mukproj?.id ?? `browser-${handle.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  browserDirHandles.set(id, handle);
+
+  const project: MukProjFile = mukproj ?? {
+    format: 'mukproj',
+    version: '1.0',
+    id,
+    name: handle.name,
+    description: `Pasta aberta do dispositivo: ${handle.name}`,
+    programmingLanguage: 'python',
+    nationalLanguageId: 'kimbundu',
+    variantId: 'kimbundu-luanda',
+    entryFile: files.find((f) => f.name.endsWith('.muk'))?.path ?? files[0]?.path ?? '',
+    folders,
+    dependencies: [],
+    settings: { fontSize: 14, tabSize: 2, autoFormatOnSave: false, showInlineHints: true },
+    createdAt: now,
+    updatedAt: now,
+  };
+  project.folders = Array.from(new Set([...(project.folders ?? []), ...folders])).sort();
+
+  return {
+    project,
+    files: files.sort((a, b) => a.path.localeCompare(b.path)),
+    rootPath: handle.name,
+    storageMode: 'browser-handle',
+  };
+}
+
+/**
+ * Writes a single file directly to the real device directory handle (Chromium Web).
+ */
+async function writeBrowserFile(projectId: string, relPath: string, content: string): Promise<boolean> {
+  const rootHandle = browserDirHandles.get(projectId);
+  if (!rootHandle) return false;
+  try {
+    const parts = relPath.replace(/\\/g, '/').split('/').filter(Boolean);
+    const fileName = parts.pop();
+    if (!fileName) return false;
+    let dir = rootHandle;
+    for (const seg of parts) {
+      dir = await dir.getDirectoryHandle(seg, { create: true });
+    }
+    const fh = await dir.getFileHandle(fileName, { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(content);
+    await writable.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function createWorkspaceOnDisk(opts: {
+  parentPath: string;
+  folderName: string;
+  programmingLanguage: ProgrammingLanguageId;
+  nationalLanguageId: string;
+  variantId: string;
+  starterFileName?: string;
+  starterContent?: string;
+}): Promise<ProjectBundle> {
+  const now = new Date().toISOString();
+  const slug = opts.folderName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const project: MukProjFile = {
+    format: 'mukproj',
+    version: '1.0',
+    id: `proj-${slug}-${Date.now().toString().slice(-4)}`,
+    name: opts.folderName,
+    description: `Projecto ${opts.folderName} criado na Kisonéku IDE.`,
+    programmingLanguage: opts.programmingLanguage,
+    nationalLanguageId: opts.nationalLanguageId,
+    variantId: opts.variantId,
+    entryFile: opts.starterFileName ?? '',
+    folders: [],
+    dependencies: ['mukanda.matematica'],
+    settings: { fontSize: 14, tabSize: 2, autoFormatOnSave: false, showInlineHints: true },
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return await invoke<ProjectBundle>('create_workspace_folder', {
+    parentPath: opts.parentPath,
+    folderName: opts.folderName,
+    project,
+    starterFileName: opts.starterFileName ?? null,
+    starterContent: opts.starterContent ?? null,
+  });
+}
+
+export async function saveFileToDevice(
+  bundle: ProjectBundle,
+  relPath: string,
+  content: string,
+  serverOnline: boolean
+): Promise<boolean> {
+  if (bundle.storageMode === 'browser-handle') {
+    return writeBrowserFile(bundle.project.id, relPath, content);
+  }
+  if (bundle.rootPath) {
+    if (isTauriRuntime()) {
+      try {
+        await invoke('save_directory_file', { rootPath: bundle.rootPath, relPath, content });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (serverOnline) {
+      try {
+        const res = await fetch('/api/fs/save-file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rootPath: bundle.rootPath, relPath, content }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return saveProjectToServer(bundle);
+}
+
+export async function createSubfolderOnDevice(
+  bundle: ProjectBundle,
+  relPath: string,
+  serverOnline: boolean
+): Promise<boolean> {
+  if (bundle.storageMode === 'browser-handle') {
+    const rootHandle = browserDirHandles.get(bundle.project.id);
+    if (!rootHandle) return false;
+    try {
+      let dir = rootHandle;
+      for (const seg of relPath.split('/').filter(Boolean)) {
+        dir = await dir.getDirectoryHandle(seg, { create: true });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (bundle.rootPath) {
+    if (isTauriRuntime()) {
+      try {
+        await invoke('create_directory_entry', { rootPath: bundle.rootPath, relPath });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (serverOnline) {
+      try {
+        const res = await fetch('/api/fs/mkdir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rootPath: bundle.rootPath, relPath }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+export async function renameEntryOnDevice(
+  bundle: ProjectBundle,
+  oldRel: string,
+  newRel: string,
+  serverOnline: boolean
+): Promise<boolean> {
+  if (bundle.rootPath) {
+    if (isTauriRuntime()) {
+      try {
+        await invoke('rename_directory_entry', { rootPath: bundle.rootPath, oldRel, newRel });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (serverOnline) {
+      try {
+        const res = await fetch('/api/fs/rename', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rootPath: bundle.rootPath, oldRel, newRel }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+export async function deleteEntryOnDevice(
+  bundle: ProjectBundle,
+  relPath: string,
+  serverOnline: boolean
+): Promise<boolean> {
+  if (bundle.rootPath) {
+    if (isTauriRuntime()) {
+      try {
+        await invoke('delete_directory_entry', { rootPath: bundle.rootPath, relPath });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (serverOnline) {
+      try {
+        const res = await fetch('/api/fs/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rootPath: bundle.rootPath, relPath }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
 }
 
 export async function saveProjectToServer(bundle: ProjectBundle): Promise<boolean> {
@@ -300,15 +576,48 @@ export async function verifyCSharpNative(
 }
 
 export function persistProjectsLocal(bundles: ProjectBundle[]) {
-  localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(bundles));
+  try {
+    localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(bundles));
+  } catch {
+    // quota exceeded
+  }
 }
 
 export function loadActiveProjectId(): string | null {
   return localStorage.getItem(LS_ACTIVE_PROJECT_KEY);
 }
 
-export function saveActiveProjectId(id: string) {
-  localStorage.setItem(LS_ACTIVE_PROJECT_KEY, id);
+export function saveActiveProjectId(id: string | null) {
+  if (!id) localStorage.removeItem(LS_ACTIVE_PROJECT_KEY);
+  else localStorage.setItem(LS_ACTIVE_PROJECT_KEY, id);
+}
+
+export function loadRecentWorkspaces(): RecentWorkspaceEntry[] {
+  try {
+    const raw = localStorage.getItem(LS_RECENTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as RecentWorkspaceEntry[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export function recordRecentWorkspace(entry: RecentWorkspaceEntry): RecentWorkspaceEntry[] {
+  const existing = loadRecentWorkspaces().filter(
+    (r) => !(r.path === entry.path && r.id === entry.id)
+  );
+  const next = [entry, ...existing].slice(0, 12);
+  localStorage.setItem(LS_RECENTS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function removeRecentWorkspace(id: string): RecentWorkspaceEntry[] {
+  const next = loadRecentWorkspaces().filter((r) => r.id !== id);
+  localStorage.setItem(LS_RECENTS_KEY, JSON.stringify(next));
+  return next;
 }
 
 export function loadLexicons(): NationalLanguagePack[] {

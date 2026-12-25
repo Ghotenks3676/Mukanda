@@ -15,7 +15,7 @@ import {
   indentOnInput,
   syntaxHighlighting,
 } from '@codemirror/language';
-import { linter, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
+import { forceLinting, linter, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import {
@@ -30,8 +30,13 @@ import {
   lineNumbers,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { BUILTIN_LIBRARIES, buildKeywordMap, normalizeKeyword } from '@mukanda/core';
-import type { Diagnostic, NationalLanguageVariant } from '@mukanda/core';
+import {
+  BUILTIN_LIBRARIES,
+  buildKeywordMap,
+  getTargetLanguageGrammar,
+  normalizeKeyword,
+} from '@mukanda/core';
+import type { Diagnostic, NationalLanguageVariant, ProgrammingLanguageId } from '@mukanda/core';
 
 export interface MukandaEditorHandle {
   insertAtCursor: (text: string, cursorOffsetBack?: number) => void;
@@ -43,12 +48,15 @@ export interface MukandaEditorHandle {
 interface Props {
   value: string;
   variant: NationalLanguageVariant;
+  programmingLanguage: ProgrammingLanguageId;
   diagnostics: Diagnostic[];
   breakpoints: number[];
   activeDebugLine: number | null;
   activeDependencies: string[];
   fontSize: number;
   tabSize: number;
+  wordWrap?: boolean;
+  showLineNumbers?: boolean;
   themeId: 'kisoneku-dark' | 'mukanda-oled' | 'luanda-light';
   onChange: (nextValue: string) => void;
   onToggleBreakpoint: (line: number) => void;
@@ -120,27 +128,56 @@ const mukandaHighlightLight = HighlightStyle.define([
   { tag: tags.variableName, color: '#14181F' },
 ]);
 
-function createMukandaStreamLanguage(variant: NationalLanguageVariant) {
+function createMukandaStreamLanguage(
+  variant: NationalLanguageVariant,
+  programmingLanguage: ProgrammingLanguageId
+) {
   const kwMap = buildKeywordMap(variant);
+  const grammar = getTargetLanguageGrammar(programmingLanguage);
+  const supportedConcepts = new Set(grammar.supportedConcepts);
+  const nativeTypesSet = new Set(grammar.nativeTypes.map(normalizeKeyword));
+  const nativeKwSet =
+    programmingLanguage === 'csharp'
+      ? new Set(grammar.nativeKeywords.map(normalizeKeyword))
+      : new Set<string>();
+  const stdlibSet =
+    programmingLanguage === 'csharp'
+      ? new Set(grammar.stdlibIdentifiers.map(normalizeKeyword))
+      : new Set<string>();
+  const csControlSet = new Set(['if', 'else', 'for', 'foreach', 'while', 'do', 'switch', 'case', 'break', 'continue', 'return']);
+
   return StreamLanguage.define({
     token(stream) {
       if (stream.eatSpace()) return null;
-      if (stream.match(/^#.*/) || stream.match(/^\/\/.*/)) return 'comment';
+      if (programmingLanguage === 'python' && stream.match(/^#.*/)) return 'comment';
+      if (programmingLanguage !== 'python' && stream.match(/^\/\/.*/)) return 'comment';
+      if (programmingLanguage === 'csharp' && stream.match(/^\$"(?:[^"\\]|\\.)*"?/)) {
+        return 'string';
+      }
       if (stream.match(/^"(?:[^"\\]|\\.)*"?/) || stream.match(/^'(?:[^'\\]|\\.)*'?/)) {
         return 'string';
       }
       if (stream.match(/^[0-9]+(?:\.[0-9]+)?/)) return 'number';
-      if (stream.match(/^(==|!=|<=|>=|&&|\|\||\.\.|[+\-*/%=<>!])/)) return 'operator';
+      if (stream.match(/^(==|!=|<=|>=|&&|\|\||\.\.|\+\+|--|\+=|-=|\*=|\/=|[+\-*/%=<>!])/)) return 'operator';
       if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) {
         const word = normalizeKeyword(stream.current());
-        const concept = kwMap.get(word);
-        if (!concept) return 'variableName';
-        if (concept === 'TRUE' || concept === 'FALSE') return 'bool';
-        if (concept === 'TYPE_NUM' || concept === 'TYPE_TEXT' || concept === 'TYPE_BOOL') return 'typeName';
-        if (['IF', 'ELIF', 'ELSE', 'WHILE', 'FOR', 'BREAK', 'CONTINUE', 'RETURN'].includes(concept)) {
-          return 'controlKeyword';
+        if (programmingLanguage === 'csharp') {
+          if (word === 'true' || word === 'false') return 'bool';
+          if (nativeTypesSet.has(word)) return 'typeName';
+          if (csControlSet.has(word)) return 'controlKeyword';
+          if (nativeKwSet.has(word) || stdlibSet.has(word)) return 'keyword';
         }
-        return 'keyword';
+        const concept = kwMap.get(word);
+        if (concept && supportedConcepts.has(concept)) {
+          if (concept === 'TRUE' || concept === 'FALSE') return 'bool';
+          if (concept === 'TYPE_NUM' || concept === 'TYPE_TEXT' || concept === 'TYPE_BOOL') return 'typeName';
+          if (['IF', 'ELIF', 'ELSE', 'WHILE', 'FOR', 'BREAK', 'CONTINUE', 'RETURN'].includes(concept)) {
+            return 'controlKeyword';
+          }
+          return 'keyword';
+        }
+        if (nativeTypesSet.has(word)) return 'typeName';
+        return 'variableName';
       }
       stream.next();
       return null;
@@ -152,12 +189,15 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
   {
     value,
     variant,
+    programmingLanguage,
     diagnostics,
     breakpoints,
     activeDebugLine,
     activeDependencies,
     fontSize,
     tabSize,
+    wordWrap = false,
+    showLineNumbers = true,
     themeId,
     onChange,
     onToggleBreakpoint,
@@ -176,6 +216,8 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
   const completionCompartment = useRef(new Compartment());
   const lintCompartment = useRef(new Compartment());
   const tabCompartment = useRef(new Compartment());
+  const wrapCompartment = useRef(new Compartment());
+  const lineNumCompartment = useRef(new Compartment());
 
   const callbacksRef = useRef({
     onChange,
@@ -200,29 +242,100 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
   const breakpointsRef = useRef<number[]>(breakpoints);
   breakpointsRef.current = breakpoints;
 
-  const makeCompletionExtension = (v: NationalLanguageVariant, deps: string[]) => {
+  const makeCompletionExtension = (
+    v: NationalLanguageVariant,
+    lang: ProgrammingLanguageId,
+    deps: string[]
+  ) => {
+    const grammar = getTargetLanguageGrammar(lang);
+    const supported = new Set(grammar.supportedConcepts);
+
+    const buildSnippet = (concept: string, keyword: string): string => {
+      const semi = lang === 'csharp' ? ';' : '';
+      if (concept === 'IF') {
+        if (lang === 'python') return `${keyword} condicao:\n  `;
+        if (lang === 'visualg') return `${keyword} condicao kuyantika\n  \nkuzuba`;
+        return lang === 'csharp' ? `${keyword} (condicao) {\n  \n}` : `${keyword} (condicao) {\n  \n}`;
+      }
+      if (concept === 'WHILE') {
+        if (lang === 'python') return `${keyword} condicao:\n  `;
+        if (lang === 'visualg') return `${keyword} condicao kuyantika\n  \nkuzuba`;
+        return `${keyword} (condicao) {\n  \n}`;
+      }
+      if (concept === 'FOR') {
+        if (lang === 'python') return `${keyword} i = 1..5:\n  `;
+        if (lang === 'visualg') return `${keyword} i = 1..5 kuyantika\n  \nkuzuba`;
+        return `${keyword} i = 1..5 {\n  \n}`;
+      }
+      if (concept === 'FUNC') {
+        if (lang === 'python') return `${keyword} nome():\n  `;
+        if (lang === 'visualg') return `${keyword} nome() kuyantika\n  \nkuzuba`;
+        return `${keyword} nome() {\n  \n}`;
+      }
+      if (concept === 'OUTPUT') return `${keyword}("...")${semi}`;
+      if (concept === 'VAR' && lang !== 'python') return `${keyword} nome = 0${semi}`;
+      return keyword;
+    };
+
     const completionSource = (context: CompletionContext) => {
       const word = context.matchBefore(/[\p{L}_][\p{L}\p{N}_]*/u);
       if (!word && !context.explicit) return null;
 
-      const options: Completion[] = v.terms.map((t) => ({
-        label: t.keyword,
-        type: 'keyword',
-        detail: t.meaningPt,
-        info: `${t.example} (${t.validationStatus === 'verified' ? 'Verificado' : 'Proposto'})`,
-        boost: 2,
-      }));
+      const options: Completion[] =
+        lang === 'csharp'
+          ? (() => {
+              const kw = (c: string) => v.terms.find((t) => t.concept === c)?.keyword ?? c.toLowerCase();
+              const tNum = kw('TYPE_NUM');
+              const tText = kw('TYPE_TEXT');
+              const tBool = kw('TYPE_BOOL');
+              return [
+                { label: kw('OUTPUT'), apply: `${kw('OUTPUT')}($"");`, type: 'function', detail: 'Escrever (C#)', boost: 4 },
+                { label: kw('INPUT'), apply: `${kw('INPUT')}("")`, type: 'function', detail: 'Ler (C#)', boost: 3 },
+                { label: kw('IMPORT'), apply: `${kw('IMPORT')} "System";`, type: 'keyword', detail: 'Importar namespace (C#)', boost: 3 },
+                { label: kw('PROGRAM'), apply: `${kw('PROGRAM')} "MeuApp"\n{\n  \n}`, type: 'keyword', detail: 'Bloco principal (C#)', boost: 3 },
+                { label: kw('IF'), apply: `${kw('IF')} (condicao)\n{\n  \n}`, type: 'keyword', detail: 'Condição (C#)', boost: 3 },
+                { label: kw('ELIF'), apply: `${kw('ELIF')} (condicao)\n{\n  \n}`, type: 'keyword', detail: 'Alternativa (C#)', boost: 2 },
+                { label: kw('ELSE'), apply: `${kw('ELSE')}\n{\n  \n}`, type: 'keyword', detail: 'Caso contrário (C#)', boost: 2 },
+                { label: kw('FOR'), apply: `${kw('FOR')} (${tNum} i = 1; i <= 5; i++)\n{\n  \n}`, type: 'keyword', detail: 'Ciclo 3 partes (C#)', boost: 3 },
+                { label: kw('WHILE'), apply: `${kw('WHILE')} (condicao)\n{\n  \n}`, type: 'keyword', detail: 'Ciclo enquanto (C#)', boost: 2 },
+                { label: kw('FUNC'), apply: `${kw('FUNC')} ${tNum} Nome(${tNum} a)\n{\n  ${kw('RETURN')} a;\n}`, type: 'keyword', detail: 'Método tipado (C#)', boost: 3 },
+                { label: kw('CONST'), apply: `${kw('CONST')} ${tNum} MAX = 10;`, type: 'keyword', detail: 'Constante (C#)', boost: 2 },
+                { label: kw('VAR'), apply: `${kw('VAR')} nome = 0;`, type: 'keyword', detail: 'Variável (C#)', boost: 2 },
+                { label: tNum, apply: `${tNum} x = 0;`, type: 'type', detail: 'Tipo numérico (C#)', boost: 3 },
+                { label: tText, apply: `${tText} texto = "";`, type: 'type', detail: 'Tipo texto (C#)', boost: 3 },
+                { label: tBool, apply: `${tBool} ok = ${kw('TRUE')};`, type: 'type', detail: 'Tipo lógico (C#)', boost: 2 },
+                { label: kw('RETURN'), apply: `${kw('RETURN')} `, type: 'keyword', detail: 'Retornar (C#)', boost: 2 },
+                { label: kw('BREAK'), apply: `${kw('BREAK')};`, type: 'keyword', detail: 'Interromper (C#)', boost: 2 },
+                { label: kw('CONTINUE'), apply: `${kw('CONTINUE')};`, type: 'keyword', detail: 'Continuar (C#)', boost: 2 },
+                { label: kw('TRUE'), type: 'keyword', detail: 'Verdadeiro (C#)', boost: 2 },
+                { label: kw('FALSE'), type: 'keyword', detail: 'Falso (C#)', boost: 2 },
+                { label: 'Math.Sqrt', apply: 'Math.Sqrt(x)', type: 'function', detail: 'Raiz quadrada (.NET)', boost: 1 },
+                { label: 'Math.Pow', apply: 'Math.Pow(a, b)', type: 'function', detail: 'Potência (.NET)', boost: 1 },
+              ];
+            })()
+          : v.terms
+              .filter((t) => supported.has(t.concept))
+              .map((t) => ({
+                label: t.keyword,
+                apply: buildSnippet(t.concept, t.keyword),
+                type: 'keyword',
+                detail: `${t.meaningPt} · ${grammar.name}`,
+                info: `${t.example} (${t.validationStatus === 'verified' ? 'Verificado' : 'Proposto'})`,
+                boost: 2,
+              }));
 
-      for (const lib of BUILTIN_LIBRARIES) {
-        const active = deps.includes(lib.id);
-        for (const fn of lib.functions) {
-          options.push({
-            label: fn.name,
-            type: 'function',
-            detail: `${lib.id}${active ? '' : ' (requer importar)'}`,
-            info: `${fn.signature} — ${fn.description}`,
-            boost: active ? 1 : -1,
-          });
+      if (lang !== 'visualg') {
+        for (const lib of BUILTIN_LIBRARIES) {
+          const active = deps.includes(lib.id);
+          for (const fn of lib.functions) {
+            options.push({
+              label: fn.name,
+              type: 'function',
+              detail: `${lib.id}${active ? '' : ' (requer importar)'}`,
+              info: `${fn.signature} — ${fn.description}`,
+              boost: active ? 1 : -1,
+            });
+          }
         }
       }
 
@@ -365,7 +478,8 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
       extensions: [
         breakpointField,
         bpGutter,
-        lineNumbers(),
+        lineNumCompartment.current.of(showLineNumbers ? lineNumbers() : []),
+        wrapCompartment.current.of(wordWrap ? EditorView.lineWrapping : []),
         highlightActiveLineGutter(),
         highlightActiveLine(),
         history(),
@@ -376,8 +490,10 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
         search({ top: true }),
         debugLineField,
         tabCompartment.current.of(EditorState.tabSize.of(tabSize)),
-        langCompartment.current.of(createMukandaStreamLanguage(variant)),
-        completionCompartment.current.of(makeCompletionExtension(variant, activeDependencies)),
+        langCompartment.current.of(createMukandaStreamLanguage(variant, programmingLanguage)),
+        completionCompartment.current.of(
+          makeCompletionExtension(variant, programmingLanguage, activeDependencies)
+        ),
         themeCompartment.current.of(makeThemeExtension(fontSize, themeId)),
         lintCompartment.current.of(lintSource),
         customKeymap,
@@ -418,19 +534,31 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
     }
   }, [value]);
 
-  // Reconfigure language & autocomplete when national language variant or deps change
+  // Reconfigure language, autocomplete & force lint refresh when target language, variant or deps change
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
       effects: [
-        langCompartment.current.reconfigure(createMukandaStreamLanguage(variant)),
-        completionCompartment.current.reconfigure(makeCompletionExtension(variant, activeDependencies)),
+        langCompartment.current.reconfigure(
+          createMukandaStreamLanguage(variant, programmingLanguage)
+        ),
+        completionCompartment.current.reconfigure(
+          makeCompletionExtension(variant, programmingLanguage, activeDependencies)
+        ),
       ],
     });
-  }, [variant, activeDependencies]);
+    forceLinting(view);
+  }, [variant, programmingLanguage, activeDependencies]);
 
-  // Reconfigure font size, theme, and tabSize
+  // Force lint refresh immediately whenever diagnostics change (e.g. after switching language)
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    forceLinting(view);
+  }, [diagnostics]);
+
+  // Reconfigure font size, theme, tabSize, wordWrap, and lineNumbers
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -438,9 +566,11 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
       effects: [
         themeCompartment.current.reconfigure(makeThemeExtension(fontSize, themeId)),
         tabCompartment.current.reconfigure(EditorState.tabSize.of(tabSize)),
+        wrapCompartment.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+        lineNumCompartment.current.reconfigure(showLineNumbers ? lineNumbers() : []),
       ],
     });
-  }, [fontSize, themeId, tabSize]);
+  }, [fontSize, themeId, tabSize, wordWrap, showLineNumbers]);
 
   // Update active debug line highlight
   useEffect(() => {

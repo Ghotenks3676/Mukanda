@@ -23,8 +23,10 @@ export function parseSource(
   programmingLanguage: ProgrammingLanguageId,
   projectDependencies: string[] = []
 ): ParseResult {
-  const { tokens, diagnostics: lexDiagnostics } = tokenize(source, variant);
+  const { tokens: rawTokens, diagnostics: lexDiagnostics } = tokenize(source, variant);
+  const tokens = rawTokens.filter((t) => t.type !== 'COMMENT');
   const diagnostics: Diagnostic[] = [...lexDiagnostics];
+  const langProfile = getLanguageProfile(programmingLanguage);
 
   let pos = 0;
 
@@ -37,8 +39,28 @@ export function parseSource(
   };
 
   const skipNewlines = () => {
-    while (current().type === 'NEWLINE' || (current().type === 'PUNCT' && current().value === ';')) {
+    while (current().type === 'NEWLINE') {
       advance();
+    }
+  };
+
+  const consumeStatementTerminator = (stmtName: string, span: SourceSpan) => {
+    if (programmingLanguage === 'csharp') {
+      if (isPunct(current(), ';')) {
+        advance();
+      } else {
+        pushError(
+          'E_CS_MISSING_SEMICOLON',
+          `Esperado ";" no final da instrução (${stmtName}) em C#.`,
+          'Na gramática de C#, as instruções simples terminam com ponto e vírgula ";".',
+          'Adicione ";" no final desta linha.',
+          span
+        );
+      }
+    } else if (programmingLanguage === 'portugol') {
+      if (isPunct(current(), ';')) {
+        advance();
+      }
     }
   };
 
@@ -85,83 +107,293 @@ export function parseSource(
     return false;
   };
 
+  const CS_MODIFIERS = new Set([
+    'public',
+    'private',
+    'protected',
+    'internal',
+    'static',
+    'sealed',
+    'readonly',
+    'virtual',
+    'override',
+    'abstract',
+  ]);
+
+  const mapCSharpTypeToken = (tok: Token): TypeAnnotation | 'void' | 'var' | null => {
+    if (programmingLanguage !== 'csharp') return null;
+    if (isConcept(tok, 'TYPE_NUM')) return 'numero';
+    if (isConcept(tok, 'TYPE_TEXT')) return 'texto';
+    if (isConcept(tok, 'TYPE_BOOL')) return 'logico';
+    const low = tok.value.toLowerCase();
+    if (['int', 'long', 'float', 'double', 'decimal', 'short', 'byte'].includes(low)) return 'numero';
+    if (['string', 'char'].includes(low)) return 'texto';
+    if (low === 'bool') return 'logico';
+    if (low === 'var') return 'var';
+    if (low === 'void') return 'void';
+    return null;
+  };
+
+  const expandInterpolatedString = (raw: string, span: SourceSpan): Expr => {
+    const parts: Expr[] = [];
+    const re = /\{([^}]+)\}/g;
+    let lastIdx = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(raw)) !== null) {
+      if (m.index > lastIdx) {
+        parts.push({ kind: 'Literal', value: raw.slice(lastIdx, m.index), span });
+      }
+      const exprName = m[1].trim();
+      parts.push({ kind: 'Ident', name: exprName, span });
+      lastIdx = m.index + m[0].length;
+    }
+    if (lastIdx < raw.length) {
+      parts.push({ kind: 'Literal', value: raw.slice(lastIdx), span });
+    }
+    if (parts.length === 0) return { kind: 'Literal', value: '', span };
+    let acc = parts[0];
+    for (let i = 1; i < parts.length; i++) {
+      acc = { kind: 'Binary', op: '+', left: acc, right: parts[i], span };
+    }
+    return acc;
+  };
+
+  const parseDottedName = (): string => {
+    let name = advance().value;
+    while (isPunct(current(), '.') && peek().type === 'IDENT') {
+      advance();
+      name += '.' + advance().value;
+    }
+    return name;
+  };
+
+  const mapCSharpStdlibCall = (dotted: string, args: Expr[], span: SourceSpan): Expr | null => {
+    if (programmingLanguage !== 'csharp') return null;
+    const low = dotted.toLowerCase();
+    if (low === 'console.readline') {
+      return { kind: 'Input', prompt: args[0] ?? null, span };
+    }
+    if (low === 'convert.toint32' || low === 'convert.todouble' || low === 'int.parse' || low === 'double.parse') {
+      return { kind: 'Call', callee: 'numero', args, span };
+    }
+    if (low === 'convert.tostring') {
+      return { kind: 'Call', callee: 'texto', args, span };
+    }
+    if (low === 'math.sqrt') return { kind: 'Call', callee: 'raiz', args, span };
+    if (low === 'math.pow') return { kind: 'Call', callee: 'potencia', args, span };
+    if (low === 'math.abs') return { kind: 'Call', callee: 'absoluto', args, span };
+    if (low === 'math.round') return { kind: 'Call', callee: 'arredondar', args, span };
+    if (low === 'math.min') return { kind: 'Call', callee: 'minimo', args, span };
+    if (low === 'math.max') return { kind: 'Call', callee: 'maximo', args, span };
+    return null;
+  };
+
   const parseTypeAnnotation = (): TypeAnnotation => {
     if (!isPunct(current(), ':')) return null;
     advance();
     const tok = current();
-    if (isConcept(tok, 'TYPE_NUM') || tok.value.toLowerCase() === 'inteiro' || tok.value.toLowerCase() === 'real' || tok.value.toLowerCase() === 'numero') {
+    if (
+      isConcept(tok, 'TYPE_NUM') ||
+      ['inteiro', 'real', 'numero', 'int', 'double', 'float', 'decimal'].includes(tok.value.toLowerCase())
+    ) {
       advance();
       return 'numero';
     }
-    if (isConcept(tok, 'TYPE_TEXT') || tok.value.toLowerCase() === 'texto' || tok.value.toLowerCase() === 'cadeia') {
+    if (
+      isConcept(tok, 'TYPE_TEXT') ||
+      ['texto', 'cadeia', 'string', 'char'].includes(tok.value.toLowerCase())
+    ) {
       advance();
       return 'texto';
     }
-    if (isConcept(tok, 'TYPE_BOOL') || tok.value.toLowerCase() === 'logico' || tok.value.toLowerCase() === 'booleano') {
+    if (
+      isConcept(tok, 'TYPE_BOOL') ||
+      ['logico', 'booleano', 'bool'].includes(tok.value.toLowerCase())
+    ) {
       advance();
       return 'logico';
     }
     pushError(
       'E_TYPE_UNKNOWN',
       `Tipo desconhecido "${tok.value}".`,
-      'Os tipos suportados nesta versão são numérico (monde), texto (kizuelu) e lógico (kifa).',
-      'Use ": monde", ": kizuelu" ou ": kifa".',
+      'Os tipos suportados nesta versão são numérico (monde/int/double), texto (kizuelu/string) e lógico (kifa/bool).',
+      'Use ": monde", ": kizuelu" ou ": kifa" (ou tipos nativos da linguagem seleccionada).',
       tok.span
     );
     advance();
     return null;
   };
 
-  const parseBlock = (stopConcepts: SemanticConcept[]): Stmt[] => {
+  const parseBlock = (stopConcepts: SemanticConcept[], headerCol = 1): Stmt[] => {
     const stmts: Stmt[] = [];
-    // Support: '{ ... }', 'kuyantika ... kuzuba', or ': ... kuzuba'
-    let usesBraces = false;
-    skipNewlines();
-    if (isPunct(current(), '{')) {
-      usesBraces = true;
-      advance();
-    } else if (isConcept(current(), 'START')) {
-      advance();
-    } else if (isPunct(current(), ':')) {
-      advance();
-    } else {
-      const startKw = getKeywordForConcept(variant, 'START');
+    const startKw = getKeywordForConcept(variant, 'START');
+    const endKw = getKeywordForConcept(variant, 'END');
+
+    if (programmingLanguage === 'python') {
+      if (!isPunct(current(), ':')) {
+        const found = current().value || 'fim de linha';
+        pushError(
+          'E_PY_BLOCK_STYLE',
+          `Em Python os blocos devem abrir com ":" e indentação (encontrado "${found}").`,
+          'Python não utiliza chavetas "{ }" nem delimitadores de bloco como "kuyantika"/"kuzuba".',
+          'Coloque ":" no final do cabeçalho e indente as instruções seguintes.',
+          current().span
+        );
+        if (isPunct(current(), '{') || isConcept(current(), 'START')) {
+          const fallbackUsesBraces = isPunct(current(), '{');
+          advance();
+          skipNewlines();
+          while (current().type !== 'EOF') {
+            if (fallbackUsesBraces && isPunct(current(), '}')) {
+              advance();
+              break;
+            }
+            if (!fallbackUsesBraces && isConcept(current(), 'END', ...stopConcepts)) {
+              if (isConcept(current(), 'END')) advance();
+              break;
+            }
+            const stmt = parseStatement();
+            if (stmt) stmts.push(stmt);
+            skipNewlines();
+          }
+        }
+        return stmts;
+      }
+
+      advance(); // ':'
+      skipNewlines();
+      if (current().type === 'EOF' || current().span.column <= headerCol) {
+        pushError(
+          'E_PY_INDENT',
+          'Bloco Python esperado com indentação após ":".',
+          'As instruções dentro de um bloco Python devem estar mais recuadas à direita do que a linha de abertura.',
+          'Adicione espaços ou tabulação antes das instruções dentro do bloco.',
+          current().span
+        );
+        return stmts;
+      }
+
+      while (current().type !== 'EOF' && current().span.column > headerCol) {
+        if (isConcept(current(), 'END')) {
+          pushError(
+            'E_PY_NO_END_KEYWORD',
+            `Python não utiliza "${current().value}" para fechar blocos.`,
+            'Em Python o fim de bloco é determinado apenas pelo recuo da indentação.',
+            `Remova "${current().value}" e recue a indentação.`,
+            current().span
+          );
+          advance();
+          return stmts;
+        }
+        const stmt = parseStatement();
+        if (stmt) stmts.push(stmt);
+        skipNewlines();
+      }
+      return stmts;
+    }
+
+    if (programmingLanguage === 'csharp' || programmingLanguage === 'portugol') {
+      skipNewlines();
+      if (!isPunct(current(), '{')) {
+        const found = current().value || 'fim de linha';
+        pushError(
+          'E_BLOCK_BRACES_REQUIRED',
+          `Em ${langProfile.name} os blocos devem abrir com "{" (encontrado "${found}").`,
+          `${langProfile.name} utiliza chavetas "{ ... }" para delimitar blocos de código.`,
+          'Substitua por "{ ... }" para abrir e fechar o bloco.',
+          current().span
+        );
+        if (isConcept(current(), 'START') || isPunct(current(), ':')) {
+          advance();
+          skipNewlines();
+          while (current().type !== 'EOF') {
+            if (isConcept(current(), 'END', ...stopConcepts)) {
+              if (isConcept(current(), 'END')) advance();
+              break;
+            }
+            if (isPunct(current(), '}')) {
+              advance();
+              break;
+            }
+            const stmt = parseStatement();
+            if (stmt) stmts.push(stmt);
+            skipNewlines();
+          }
+        }
+        return stmts;
+      }
+      advance(); // '{'
+      skipNewlines();
+      while (current().type !== 'EOF') {
+        if (isPunct(current(), '}')) {
+          advance();
+          return stmts;
+        }
+        const stmt = parseStatement();
+        if (stmt) stmts.push(stmt);
+        skipNewlines();
+      }
       pushError(
-        'E_BLOCK_OPEN',
-        `Era esperado "${startKw}" ou "{" para iniciar o bloco.`,
-        'Estruturas de decisão, ciclos e funções precisam de um delimitador de início de bloco.',
-        `Adicione "${startKw}" (ou "{") após a condição/cabeçalho.`,
+        'E_BLOCK_CLOSE',
+        'Bloco "{" não foi fechado com "}".',
+        'Todo bloco aberto com "{" deve terminar com "}".',
+        'Adicione "}" no final do bloco.',
         current().span
       );
       return stmts;
     }
 
+    // VisuAlg: 'kuyantika ... kuzuba'
+    skipNewlines();
+    if (!isConcept(current(), 'START')) {
+      const found = current().value || 'fim de linha';
+      pushError(
+        'E_VISUALG_BLOCK_REQUIRED',
+        `Em VisuAlg o bloco deve abrir com "${startKw}" (encontrado "${found}").`,
+        'VisuAlg utiliza blocos delimitados por início e fim em palavras-chave, não chavetas "{}" nem ":".',
+        `Substitua "${found}" por "${startKw}" e feche o bloco com "${endKw}".`,
+        current().span
+      );
+      if (isPunct(current(), '{') || isPunct(current(), ':')) {
+        const usedBraces = isPunct(current(), '{');
+        advance();
+        skipNewlines();
+        while (current().type !== 'EOF') {
+          if (usedBraces && isPunct(current(), '}')) {
+            advance();
+            break;
+          }
+          if (isConcept(current(), 'END', ...stopConcepts)) {
+            if (isConcept(current(), 'END')) advance();
+            break;
+          }
+          const stmt = parseStatement();
+          if (stmt) stmts.push(stmt);
+          skipNewlines();
+        }
+      }
+      return stmts;
+    }
+
+    advance(); // START
     skipNewlines();
     while (current().type !== 'EOF') {
-      if (usesBraces) {
-        if (isPunct(current(), '}')) {
+      if (isConcept(current(), 'END', ...stopConcepts)) {
+        if (isConcept(current(), 'END')) {
           advance();
-          return stmts;
         }
-      } else {
-        if (isConcept(current(), 'END', ...stopConcepts)) {
-          if (isConcept(current(), 'END')) {
-            advance();
-          }
-          return stmts;
-        }
+        return stmts;
       }
       const stmt = parseStatement();
       if (stmt) stmts.push(stmt);
       skipNewlines();
     }
 
-    const endKw = getKeywordForConcept(variant, 'END');
     pushError(
       'E_BLOCK_CLOSE',
-      usesBraces ? 'Bloco "{" não foi fechado com "}".' : `Bloco não foi fechado com "${endKw}".`,
+      `Bloco não foi fechado com "${endKw}".`,
       'Todo bloco aberto deve ter um encerramento correspondente.',
-      usesBraces ? 'Adicione "}" no final do bloco.' : `Adicione "${endKw}" no final do bloco.`,
+      `Adicione "${endKw}" no final do bloco.`,
       current().span
     );
     return stmts;
@@ -311,17 +543,31 @@ export function parseSource(
       advance();
       return { kind: 'Literal', value: Number(tok.value), span: tok.span };
     }
+    // C# interpolated string: $"Olá {nome}"
+    if (programmingLanguage === 'csharp' && isPunct(tok, '$') && peek().type === 'STRING') {
+      advance(); // '$'
+      const strTok = advance();
+      return expandInterpolatedString(strTok.value, {
+        ...tok.span,
+        endLine: strTok.span.endLine,
+        endColumn: strTok.span.endColumn,
+      });
+    }
     if (tok.type === 'STRING') {
       advance();
       return { kind: 'Literal', value: tok.value, span: tok.span };
     }
-    if (isConcept(tok, 'TRUE')) {
+    if (isConcept(tok, 'TRUE') || (programmingLanguage === 'csharp' && tok.value === 'true')) {
       advance();
       return { kind: 'Literal', value: true, span: tok.span };
     }
-    if (isConcept(tok, 'FALSE')) {
+    if (isConcept(tok, 'FALSE') || (programmingLanguage === 'csharp' && tok.value === 'false')) {
       advance();
       return { kind: 'Literal', value: false, span: tok.span };
+    }
+    if (programmingLanguage === 'csharp' && tok.value === 'null') {
+      advance();
+      return { kind: 'Literal', value: null, span: tok.span };
     }
 
     // Input expression: kutanga() or kutanga("Pergunta")
@@ -371,9 +617,13 @@ export function parseSource(
       };
     }
 
-    // Identifier or function call
+    // Identifier, dotted stdlib call (e.g. Math.Sqrt / Console.ReadLine), or function call
     if (tok.type === 'IDENT') {
-      advance();
+      let fullName = advance().value;
+      while (programmingLanguage === 'csharp' && isPunct(current(), '.') && peek().type === 'IDENT') {
+        advance();
+        fullName += '.' + advance().value;
+      }
       if (isPunct(current(), '(')) {
         advance();
         const args: Expr[] = [];
@@ -385,15 +635,18 @@ export function parseSource(
           }
         }
         const endTok = current();
-        expectPunct(')', 'E_CALL_CLOSE', `Esperado ")" na chamada à função "${tok.value}".`, 'Feche os parênteses da chamada.');
+        expectPunct(')', 'E_CALL_CLOSE', `Esperado ")" na chamada à função "${fullName}".`, 'Feche os parênteses da chamada.');
+        const fullSpan = { ...tok.span, endLine: endTok.span.endLine, endColumn: endTok.span.endColumn };
+        const mapped = mapCSharpStdlibCall(fullName, args, fullSpan);
+        if (mapped) return mapped;
         return {
           kind: 'Call',
-          callee: tok.value,
+          callee: fullName,
           args,
-          span: { ...tok.span, endLine: endTok.span.endLine, endColumn: endTok.span.endColumn },
+          span: fullSpan,
         };
       }
-      return { kind: 'Ident', name: tok.value, span: tok.span };
+      return { kind: 'Ident', name: fullName, span: tok.span };
     }
 
     pushError(
@@ -412,9 +665,392 @@ export function parseSource(
     const tok = current();
     if (tok.type === 'EOF') return null;
 
+    // ---- Authentic C# top-level & statement grammar ----
+    if (programmingLanguage === 'csharp') {
+      // using System; / using System.Collections.Generic;
+      if (tok.type === 'IDENT' && tok.value === 'using') {
+        advance();
+        if (current().type === 'IDENT') {
+          const nsName = parseDottedName();
+          consumeStatementTerminator('using', current().span);
+          return { kind: 'Import', moduleName: nsName, span: tok.span };
+        }
+        pushError('E_CS_USING', 'Esperado nome de namespace após "using".', 'Exemplo: using System;', 'Escreva: using System;', tok.span);
+        syncToNextLine();
+        return null;
+      }
+
+      // namespace MeuProjeto { ... }
+      if (tok.type === 'IDENT' && tok.value === 'namespace') {
+        advance();
+        let nsName = 'Programa';
+        if (current().type === 'IDENT') {
+          nsName = parseDottedName();
+        }
+        const body = parseBlock([], tok.span.column);
+        statements.push(...body);
+        return { kind: 'ProgramHeader', name: nsName, span: tok.span };
+      }
+
+      // Consume C# modifiers (public, private, static, etc.) before class/method/field
+      let hasModifier = false;
+      while (current().type === 'IDENT' && CS_MODIFIERS.has(current().value)) {
+        hasModifier = true;
+        advance();
+      }
+      const afterMod = current();
+
+      // class Program { ... }
+      if (afterMod.type === 'IDENT' && afterMod.value === 'class') {
+        advance();
+        const className = current().type === 'IDENT' ? advance().value : 'Program';
+        const body = parseBlock([], afterMod.span.column);
+        statements.push(...body);
+        return { kind: 'ProgramHeader', name: className, span: afterMod.span };
+      }
+
+      // Localized C# constant: kima monde MAX = 100;  (or kima MAX: monde = 100;)
+      if (isConcept(afterMod, 'CONST')) {
+        advance();
+        const maybeType = mapCSharpTypeToken(current());
+        let typeAnn: TypeAnnotation = null;
+        if (maybeType && maybeType !== 'void' && maybeType !== 'var') {
+          typeAnn = maybeType;
+          advance();
+        }
+        if (current().type !== 'IDENT') {
+          pushError(
+            'E_VAR_NAME',
+            'Esperado nome da constante após "' + afterMod.value + '".',
+            `Em C# (${variant.name}), declare constantes como: ${afterMod.value} ${getKeywordForConcept(variant, 'TYPE_NUM')} MAX = 100;`,
+            `Escreva: ${afterMod.value} ${getKeywordForConcept(variant, 'TYPE_NUM')} MAX = 100;`,
+            current().span
+          );
+          syncToNextLine();
+          return null;
+        }
+        const nameTok = advance();
+        if (!typeAnn && isPunct(current(), ':')) {
+          typeAnn = parseTypeAnnotation();
+        }
+        let init: Expr | null = null;
+        if (isOp(current(), '=')) {
+          advance();
+          init = parseExpression();
+        }
+        consumeStatementTerminator(afterMod.value, init?.span ?? nameTok.span);
+        return {
+          kind: 'VarDecl',
+          name: nameTok.value,
+          isConst: true,
+          typeAnnotation: typeAnn,
+          init,
+          span: afterMod.span,
+        };
+      }
+
+      // const int MAX = 100;
+      if (afterMod.type === 'IDENT' && afterMod.value === 'const') {
+        advance();
+        const maybeType = mapCSharpTypeToken(current());
+        let typeAnn: TypeAnnotation = null;
+        if (maybeType && maybeType !== 'void' && maybeType !== 'var') {
+          typeAnn = maybeType;
+          advance();
+        }
+        if (current().type !== 'IDENT') {
+          pushError('E_VAR_NAME', 'Esperado nome da constante após "const".', 'Em C#, declare constantes como: const int MAX = 100;', 'Escreva: const int MAX = 100;', current().span);
+          syncToNextLine();
+          return null;
+        }
+        const nameTok = advance();
+        let init: Expr | null = null;
+        if (isOp(current(), '=')) {
+          advance();
+          init = parseExpression();
+        }
+        consumeStatementTerminator('const', init?.span ?? nameTok.span);
+        return {
+          kind: 'VarDecl',
+          name: nameTok.value,
+          isConst: true,
+          typeAnnotation: typeAnn,
+          init,
+          span: afterMod.span,
+        };
+      }
+
+      // Typed C# variable or method declaration:
+      //   int x = 10;
+      //   string nome = "Luanda";
+      //   static int Somar(int a, int b) { return a + b; }
+      //   static void Main(string[] args) { ... }
+      const csType = mapCSharpTypeToken(afterMod);
+      if (csType && (peek().type === 'IDENT' || (isPunct(peek(), '[') && isPunct(peek(2), ']')))) {
+        advance(); // type token
+        // Handle array type suffix like string[] or int[]
+        if (isPunct(current(), '[') && isPunct(peek(), ']')) {
+          advance();
+          advance();
+        }
+        if (current().type !== 'IDENT') {
+          pushError('E_CS_IDENT', 'Esperado identificador após o tipo em C#.', 'Informe o nome da variável ou método.', 'Exemplo: int numero = 10;', current().span);
+          syncToNextLine();
+          return null;
+        }
+        const nameTok = advance();
+
+        // Method declaration: <type> Name(params...) { ... }
+        if (isPunct(current(), '(')) {
+          advance();
+          const params: string[] = [];
+          if (!isPunct(current(), ')')) {
+            const parseCsParam = () => {
+              const pType = mapCSharpTypeToken(current());
+              if (pType) {
+                advance();
+                if (isPunct(current(), '[') && isPunct(peek(), ']')) {
+                  advance();
+                  advance();
+                }
+              }
+              if (current().type === 'IDENT') {
+                params.push(advance().value);
+              }
+            };
+            parseCsParam();
+            while (isPunct(current(), ',')) {
+              advance();
+              parseCsParam();
+            }
+          }
+          expectPunct(')', 'E_FUNC_CLOSE', 'Esperado ")" após os parâmetros do método.', 'Feche a lista de parâmetros.');
+          const body = parseBlock([], afterMod.span.column);
+          if (nameTok.value === 'Main') {
+            statements.push(...body);
+            return null;
+          }
+          return {
+            kind: 'FuncDecl',
+            name: nameTok.value,
+            params,
+            body,
+            span: afterMod.span,
+          };
+        }
+
+        // Variable declaration: <type> name [= expr];
+        let init: Expr | null = null;
+        if (isOp(current(), '=')) {
+          advance();
+          init = parseExpression();
+        }
+        consumeStatementTerminator(nameTok.value, init?.span ?? nameTok.span);
+        return {
+          kind: 'VarDecl',
+          name: nameTok.value,
+          isConst: false,
+          typeAnnotation: csType === 'void' || csType === 'var' ? null : csType,
+          init,
+          span: afterMod.span,
+        };
+      }
+
+      if (hasModifier) {
+        pushError(
+          'E_CS_MODIFIER',
+          `Modificador usado antes de construção não reconhecida "${afterMod.value}".`,
+          'Em C#, modificadores como public/static precedem classes, métodos ou variáveis tipadas.',
+          'Exemplo: static void Main() { ... } ou int x = 0;',
+          afterMod.span
+        );
+        syncToNextLine();
+        return null;
+      }
+
+      // Console.WriteLine(...) / Console.Write(...)
+      if (
+        afterMod.type === 'IDENT' &&
+        afterMod.value === 'Console' &&
+        isPunct(peek(), '.') &&
+        (peek(2).value === 'WriteLine' || peek(2).value === 'Write')
+      ) {
+        advance(); // Console
+        advance(); // '.'
+        const methodTok = advance(); // WriteLine / Write
+        expectPunct('(', 'E_OUTPUT_PAREN', `Esperado "(" após "Console.${methodTok.value}".`, 'Exemplo: Console.WriteLine("Olá");');
+        const args: Expr[] = [];
+        if (!isPunct(current(), ')')) {
+          args.push(parseExpression());
+          while (isPunct(current(), ',')) {
+            advance();
+            args.push(parseExpression());
+          }
+        }
+        const endTok = current();
+        expectPunct(')', 'E_OUTPUT_CLOSE', 'Esperado ")" a fechar Console.WriteLine.', 'Feche os parênteses.');
+        consumeStatementTerminator(`Console.${methodTok.value}`, endTok.span);
+        return { kind: 'Output', args, span: { ...afterMod.span, endLine: endTok.span.endLine, endColumn: endTok.span.endColumn } };
+      }
+
+      // Native C# if / else if / else
+      if (afterMod.type === 'IDENT' && afterMod.value === 'if') {
+        advance();
+        if (!isPunct(current(), '(')) {
+          pushError('E_CS_EXPECT_PARENS', 'Em C#, a condição de "if" deve estar entre parênteses.', 'Sintaxe: if (condicao) { ... }', 'Adicione parênteses: if (condicao) { ... }', current().span);
+        }
+        const branches: { condition: Expr; body: Stmt[]; span: SourceSpan }[] = [];
+        branches.push({ condition: parseExpression(), body: parseBlock([], afterMod.span.column), span: afterMod.span });
+        skipNewlines();
+        let elseBody: Stmt[] | null = null;
+        while (current().type === 'IDENT' && current().value === 'else') {
+          const elseTok = advance();
+          if (current().type === 'IDENT' && current().value === 'if') {
+            advance();
+            branches.push({ condition: parseExpression(), body: parseBlock([], elseTok.span.column), span: elseTok.span });
+            skipNewlines();
+          } else {
+            elseBody = parseBlock([], elseTok.span.column);
+            break;
+          }
+        }
+        return { kind: 'If', branches, elseBody, span: afterMod.span };
+      }
+
+      // Native C# while
+      if (afterMod.type === 'IDENT' && afterMod.value === 'while') {
+        advance();
+        if (!isPunct(current(), '(')) {
+          pushError('E_CS_EXPECT_PARENS', 'Em C#, a condição de "while" deve estar entre parênteses.', 'Sintaxe: while (condicao) { ... }', 'Adicione parênteses.', current().span);
+        }
+        const condition = parseExpression();
+        const body = parseBlock([], afterMod.span.column);
+        return { kind: 'While', condition, body, span: afterMod.span };
+      }
+
+      // Localized & conventional C# for:
+      //   kulandula (monde i = 1; i <= 10; i++) { ... }
+      //   for (int i = 1; i <= 10; i++) { ... }
+      if ((afterMod.type === 'IDENT' && afterMod.value === 'for') || isConcept(afterMod, 'FOR')) {
+        if (isPunct(peek(), '(')) {
+          advance(); // for / kulandula
+          advance(); // '('
+          // Optional type (monde, int, var, etc.)
+          if (mapCSharpTypeToken(current())) advance();
+          const varTok = current().type === 'IDENT' ? advance() : null;
+          if (!varTok || !isOp(current(), '=')) {
+            pushError(
+              'E_CS_FOR',
+              'Esperada inicialização no ciclo iterativo em C#.',
+              `Sintaxe C# localizada: ${getKeywordForConcept(variant, 'FOR')} (${getKeywordForConcept(variant, 'TYPE_NUM')} i = 1; i <= 5; i++) { ... }`,
+              `Escreva: ${getKeywordForConcept(variant, 'FOR')} (${getKeywordForConcept(variant, 'TYPE_NUM')} i = 1; i <= 5; i++) { ... }`,
+              current().span
+            );
+            syncToNextLine();
+            return null;
+          }
+          advance(); // '='
+          const start = parseExpression();
+          expectPunct(';', 'E_CS_FOR_SEMI', 'Esperado ";" após a inicialização do ciclo.', 'Separe as partes do ciclo com ";".');
+          // Condition: i <= end or i < end or i >= end or i > end
+          let end: Expr = { kind: 'Literal', value: 0, span: current().span };
+          if (current().type === 'IDENT') {
+            advance(); // var
+            if (isOp(current(), '<=') || isOp(current(), '>=') || isOp(current(), '<') || isOp(current(), '>')) {
+              const cmpOp = advance().value;
+              const rawEnd = parseExpression();
+              if (cmpOp === '<') {
+                end = { kind: 'Binary', op: '-', left: rawEnd, right: { kind: 'Literal', value: 1, span: rawEnd.span }, span: rawEnd.span };
+              } else if (cmpOp === '>') {
+                end = { kind: 'Binary', op: '+', left: rawEnd, right: { kind: 'Literal', value: 1, span: rawEnd.span }, span: rawEnd.span };
+              } else {
+                end = rawEnd;
+              }
+            }
+          }
+          expectPunct(';', 'E_CS_FOR_SEMI', 'Esperado ";" após a condição do ciclo "for".', 'Separe as partes do for com ";".');
+          // Step: i++ / i-- / i += n / i -= n
+          let step: Expr | null = null;
+          if (current().type === 'IDENT') {
+            advance();
+            if (isOp(current(), '++')) {
+              advance();
+              step = { kind: 'Literal', value: 1, span: current().span };
+            } else if (isOp(current(), '--')) {
+              advance();
+              step = { kind: 'Literal', value: -1, span: current().span };
+            } else if (isOp(current(), '+=')) {
+              advance();
+              step = parseExpression();
+            } else if (isOp(current(), '-=')) {
+              advance();
+              const val = parseExpression();
+              step = { kind: 'Unary', op: '-', operand: val, span: val.span };
+            }
+          }
+          expectPunct(')', 'E_CS_FOR_CLOSE', 'Esperado ")" a fechar o cabeçalho do ciclo "for".', 'Feche com ")".');
+          const body = parseBlock([], afterMod.span.column);
+          return { kind: 'For', varName: varTok.value, start, end, step, body, span: afterMod.span };
+        }
+      }
+
+      // Native C# return / break / continue
+      if (afterMod.type === 'IDENT' && afterMod.value === 'return') {
+        advance();
+        let value: Expr | null = null;
+        if (!isPunct(current(), ';') && current().type !== 'NEWLINE' && current().type !== 'EOF') {
+          value = parseExpression();
+        }
+        consumeStatementTerminator('return', value?.span ?? afterMod.span);
+        return { kind: 'Return', value, span: afterMod.span };
+      }
+      if (afterMod.type === 'IDENT' && afterMod.value === 'break') {
+        advance();
+        consumeStatementTerminator('break', afterMod.span);
+        return { kind: 'Break', span: afterMod.span };
+      }
+      if (afterMod.type === 'IDENT' && afterMod.value === 'continue') {
+        advance();
+        consumeStatementTerminator('continue', afterMod.span);
+        return { kind: 'Continue', span: afterMod.span };
+      }
+
+      // C# i++; / i--; / x += val;
+      if (
+        afterMod.type === 'IDENT' &&
+        (isOp(peek(), '++') || isOp(peek(), '--') || isOp(peek(), '+=') || isOp(peek(), '-=') || isOp(peek(), '*=') || isOp(peek(), '/='))
+      ) {
+        const nameTok = advance();
+        const op = advance().value;
+        let value: Expr;
+        if (op === '++') {
+          value = { kind: 'Binary', op: '+', left: { kind: 'Ident', name: nameTok.value, span: nameTok.span }, right: { kind: 'Literal', value: 1, span: nameTok.span }, span: nameTok.span };
+        } else if (op === '--') {
+          value = { kind: 'Binary', op: '-', left: { kind: 'Ident', name: nameTok.value, span: nameTok.span }, right: { kind: 'Literal', value: 1, span: nameTok.span }, span: nameTok.span };
+        } else {
+          const rhs = parseExpression();
+          const binOp = op[0];
+          value = { kind: 'Binary', op: binOp, left: { kind: 'Ident', name: nameTok.value, span: nameTok.span }, right: rhs, span: rhs.span };
+        }
+        consumeStatementTerminator(nameTok.value, value.span);
+        return { kind: 'Assign', name: nameTok.value, index: null, value, span: nameTok.span };
+      }
+    }
+
     // mukanda "Nome"
     if (isConcept(tok, 'PROGRAM')) {
       advance();
+      if (programmingLanguage === 'python') {
+        pushError(
+          'E_PY_NO_PROGRAM_HEADER',
+          `Python não utiliza o cabeçalho "${tok.value}".`,
+          'Em Python, o programa inicia directamente pelas instruções e definições de funções, sem cabeçalho de algoritmo.',
+          `Remova "${tok.value}" e escreva o código Python directamente.`,
+          tok.span
+        );
+        if (current().type === 'STRING' || current().type === 'IDENT') advance();
+        return null;
+      }
       let progName = 'Programa';
       if (current().type === 'STRING' || current().type === 'IDENT') {
         progName = advance().value;
@@ -427,14 +1063,42 @@ export function parseSource(
           current().span
         );
       }
+      if (programmingLanguage === 'portugol' || programmingLanguage === 'csharp') {
+        skipNewlines();
+        if (!isPunct(current(), '{')) {
+          pushError(
+            'E_BRACED_PROGRAM_REQUIRED',
+            `Em ${langProfile.name}, "${tok.value}" deve abrir um bloco com "{ ... }".`,
+            `${langProfile.name} agrupa o corpo do programa entre chavetas "{ ... }".`,
+            `Escreva: ${tok.value} "${progName}" { ... }`,
+            current().span
+          );
+        } else {
+          const inner = parseBlock([], tok.span.column);
+          // Flatten inner program block statements while setting programName
+          statements.push(...inner);
+        }
+      }
       return { kind: 'ProgramHeader', name: progName, span: tok.span };
     }
 
     // kuzombela "mukanda.matematica"
     if (isConcept(tok, 'IMPORT')) {
       advance();
+      if (programmingLanguage === 'visualg') {
+        pushError(
+          'E_VISUALG_NO_IMPORT',
+          `VisuAlg não suporta importação de bibliotecas com "${tok.value}".`,
+          'A gramática VisuAlg não possui sistema de módulos ou importações.',
+          'Remova esta instrução ou seleccione Python, C# ou Portugol Studio.',
+          tok.span
+        );
+        syncToNextLine();
+        return null;
+      }
       if (current().type === 'STRING' || current().type === 'IDENT') {
         const mod = advance();
+        consumeStatementTerminator(tok.value, mod.span);
         return { kind: 'Import', moduleName: mod.value, span: { ...tok.span, endLine: mod.span.endLine, endColumn: mod.span.endColumn } };
       }
       pushError(
@@ -452,6 +1116,15 @@ export function parseSource(
     if (isConcept(tok, 'VAR', 'CONST')) {
       const isConst = tok.concept === 'CONST';
       advance();
+      if (programmingLanguage === 'python') {
+        pushError(
+          'E_PY_NO_VAR_KEYWORD',
+          `Em Python não se utiliza "${tok.value}" para declarar ${isConst ? 'constantes' : 'variáveis'}.`,
+          'Python utiliza tipagem dinâmica por atribuição directa (sem palavra-chave "var", "kulunda" ou "const").',
+          'Remova a palavra-chave e atribua directamente: nome = valor',
+          tok.span
+        );
+      }
       if (current().type !== 'IDENT') {
         pushError(
           'E_VAR_NAME',
@@ -478,6 +1151,7 @@ export function parseSource(
           nameTok.span
         );
       }
+      consumeStatementTerminator(tok.value, init?.span ?? nameTok.span);
       return {
         kind: 'VarDecl',
         name: nameTok.value,
@@ -502,6 +1176,7 @@ export function parseSource(
       }
       const endTok = current();
       expectPunct(')', 'E_OUTPUT_CLOSE', `Esperado ")" para fechar "${tok.value}".`, 'Feche os parênteses da instrução de escrita.');
+      consumeStatementTerminator(tok.value, endTok.span);
       return {
         kind: 'Output',
         args,
@@ -517,7 +1192,7 @@ export function parseSource(
         pushError(
           'E_INPUT_VAR',
           `Quando usada como instrução isolada, "${tok.value}(variavel)" espera o nome da variável a preencher.`,
-          'Também pode escrever: kulunda nome = kutanga("Digite o nome: ").',
+          'Também pode escrever: nome = kutanga("Digite o nome: ").',
           `Exemplo: ${tok.value}(idade)`,
           current().span
         );
@@ -532,6 +1207,7 @@ export function parseSource(
       }
       const endTok = current();
       expectPunct(')', 'E_INPUT_CLOSE', 'Esperado ")" a fechar a leitura.', 'Feche os parênteses.');
+      consumeStatementTerminator(tok.value, endTok.span);
       return {
         kind: 'InputStmt',
         target: targetTok.value,
@@ -540,27 +1216,45 @@ export function parseSource(
       };
     }
 
-    // mbe ... [kusola ...] [mukua ...] kuzuba
+    // mbe ... [kusola ...] [mukua ...]
     if (isConcept(tok, 'IF')) {
       advance();
+      if (programmingLanguage === 'csharp' && !isPunct(current(), '(')) {
+        pushError(
+          'E_CS_EXPECT_PARENS',
+          `Em C#, a condição de "${tok.value}" deve estar entre parênteses.`,
+          'A sintaxe de C# exige parênteses à volta da condição: if (condicao) { ... }.',
+          `Escreva: ${tok.value} (condicao) { ... }`,
+          current().span
+        );
+      }
       const branches: { condition: Expr; body: Stmt[]; span: SourceSpan }[] = [];
       const firstCond = parseExpression();
-      const firstBody = parseBlock(['ELIF', 'ELSE']);
+      const firstBody = parseBlock(['ELIF', 'ELSE'], tok.span.column);
       branches.push({ condition: firstCond, body: firstBody, span: tok.span });
 
       skipNewlines();
       while (isConcept(current(), 'ELIF')) {
         const elifTok = advance();
+        if (programmingLanguage === 'csharp' && !isPunct(current(), '(')) {
+          pushError(
+            'E_CS_EXPECT_PARENS',
+            `Em C#, a condição de "${elifTok.value}" deve estar entre parênteses.`,
+            'A sintaxe de C# exige parênteses à volta da condição.',
+            `Escreva: ${elifTok.value} (condicao) { ... }`,
+            current().span
+          );
+        }
         const cond = parseExpression();
-        const body = parseBlock(['ELIF', 'ELSE']);
+        const body = parseBlock(['ELIF', 'ELSE'], elifTok.span.column);
         branches.push({ condition: cond, body, span: elifTok.span });
         skipNewlines();
       }
 
       let elseBody: Stmt[] | null = null;
       if (isConcept(current(), 'ELSE')) {
-        advance();
-        elseBody = parseBlock([]);
+        const elseTok = advance();
+        elseBody = parseBlock([], elseTok.span.column);
       }
 
       return {
@@ -574,8 +1268,17 @@ export function parseSource(
     // ekiba condicao ...
     if (isConcept(tok, 'WHILE')) {
       advance();
+      if (programmingLanguage === 'csharp' && !isPunct(current(), '(')) {
+        pushError(
+          'E_CS_EXPECT_PARENS',
+          `Em C#, a condição de "${tok.value}" deve estar entre parênteses.`,
+          'A sintaxe de C# exige parênteses à volta da condição: while (condicao) { ... }.',
+          `Escreva: ${tok.value} (condicao) { ... }`,
+          current().span
+        );
+      }
       const condition = parseExpression();
-      const body = parseBlock([]);
+      const body = parseBlock([], tok.span.column);
       return { kind: 'While', condition, body, span: tok.span };
     }
 
@@ -587,7 +1290,7 @@ export function parseSource(
           'E_FOR_VAR',
           `Esperado nome da variável contadora após "${tok.value}".`,
           'O ciclo iterativo precisa de uma variável para percorrer o intervalo.',
-          `Exemplo: ${tok.value} i = 1..5 kuyantika ... kuzuba`,
+          `Exemplo: ${tok.value} i = 1..5`,
           current().span
         );
         syncToNextLine();
@@ -625,7 +1328,7 @@ export function parseSource(
         advance();
         step = parseExpression();
       }
-      const body = parseBlock([]);
+      const body = parseBlock([], tok.span.column);
       return {
         kind: 'For',
         varName: varTok.value,
@@ -637,15 +1340,19 @@ export function parseSource(
       };
     }
 
-    // kubanga nome(a, b) ...
+    // kubanga [tipoRetorno] nome(params) ...  (supports C# type-first params: monde a, kizuelu b)
     if (isConcept(tok, 'FUNC')) {
       advance();
+      // Optional return type before method name in C# (e.g. kubanga monde Somar(monde a, monde b))
+      if (programmingLanguage === 'csharp' && mapCSharpTypeToken(current()) && peek().type === 'IDENT') {
+        advance();
+      }
       if (current().type !== 'IDENT') {
         pushError(
           'E_FUNC_NAME',
           `Esperado nome da função após "${tok.value}".`,
           'Dê um identificador válido à função.',
-          `Exemplo: ${tok.value} calcular(x, y) kuyantika ... kuzuba`,
+          `Exemplo: ${tok.value} calcular(x, y)`,
           current().span
         );
         syncToNextLine();
@@ -654,25 +1361,34 @@ export function parseSource(
       const fnName = advance();
       expectPunct('(', 'E_FUNC_PAREN', `Esperado "(" após o nome da função "${fnName.value}".`, 'Indique os parâmetros entre parênteses.');
       const params: string[] = [];
-      if (!isPunct(current(), ')')) {
+      const parseParam = () => {
+        if (programmingLanguage === 'csharp' && mapCSharpTypeToken(current()) && peek().type === 'IDENT') {
+          advance();
+          if (isPunct(current(), '[') && isPunct(peek(), ']')) {
+            advance();
+            advance();
+          }
+        }
         if (current().type === 'IDENT') {
           params.push(advance().value);
-          // Optional type annotation on param
           if (isPunct(current(), ':')) parseTypeAnnotation();
+        } else {
+          pushError('E_FUNC_PARAM', 'Esperado nome do parâmetro.', 'Indique um identificador válido.', 'Remova a vírgula extra ou adicione o parâmetro.', current().span);
         }
+      };
+      if (!isPunct(current(), ')')) {
+        parseParam();
         while (isPunct(current(), ',')) {
           advance();
-          if (current().type === 'IDENT') {
-            params.push(advance().value);
-            if (isPunct(current(), ':')) parseTypeAnnotation();
-          } else {
-            pushError('E_FUNC_PARAM', 'Esperado nome do parâmetro após ",".', 'Indique um identificador válido.', 'Remova a vírgula extra ou adicione o parâmetro.', current().span);
-            break;
-          }
+          parseParam();
         }
       }
       expectPunct(')', 'E_FUNC_CLOSE', 'Esperado ")" após os parâmetros da função.', 'Feche a lista de parâmetros.');
-      const body = parseBlock([]);
+      // Optional trailing return type annotation (: monde)
+      if (isPunct(current(), ':') && programmingLanguage !== 'python') {
+        parseTypeAnnotation();
+      }
+      const body = parseBlock([], tok.span.column);
       return {
         kind: 'FuncDecl',
         name: fnName.value,
@@ -689,36 +1405,69 @@ export function parseSource(
       if (
         current().type !== 'NEWLINE' &&
         current().type !== 'EOF' &&
+        !isPunct(current(), ';') &&
         !isPunct(current(), '}') &&
         !isConcept(current(), 'END')
       ) {
         value = parseExpression();
       }
+      consumeStatementTerminator(tok.value, value?.span ?? tok.span);
       return { kind: 'Return', value, span: tok.span };
     }
 
     if (isConcept(tok, 'BREAK')) {
       advance();
+      consumeStatementTerminator(tok.value, tok.span);
       return { kind: 'Break', span: tok.span };
     }
 
     if (isConcept(tok, 'CONTINUE')) {
       advance();
+      consumeStatementTerminator(tok.value, tok.span);
       return { kind: 'Continue', span: tok.span };
     }
 
-    // Top-level kuyantika / kuzuba wrapper
+    // Top-level kuyantika / kuzuba wrapper (valid ONLY in VisuAlg)
     if (isConcept(tok, 'START') || isConcept(tok, 'END')) {
+      if (programmingLanguage !== 'visualg') {
+        pushError(
+          'E_INVALID_START_END',
+          `"${tok.value}" é um delimitador de bloco exclusivo de VisuAlg e não é válido em ${langProfile.name}.`,
+          `${langProfile.name} não utiliza "${tok.value}" para delimitar blocos ou o início/fim do programa.`,
+          programmingLanguage === 'python'
+            ? `Remova "${tok.value}" e use ":" com indentação para blocos.`
+            : `Remova "${tok.value}" e utilize chavetas "{ ... }" para blocos.`,
+          tok.span
+        );
+      }
       advance();
       return null;
     }
 
-    // Assignment (x = expr or x[i] = expr) or expression statement
+    // Assignment (x = expr, x: tipo = expr in Python, or x[i] = expr) or expression statement
     if (tok.type === 'IDENT') {
+      if (programmingLanguage === 'python' && isPunct(peek(), ':')) {
+        const nameTok = advance();
+        const typeAnnotation = parseTypeAnnotation();
+        let init: Expr | null = null;
+        if (isOp(current(), '=')) {
+          advance();
+          init = parseExpression();
+        }
+        return {
+          kind: 'VarDecl',
+          name: nameTok.value,
+          isConst: false,
+          typeAnnotation,
+          init,
+          span: { ...nameTok.span, endLine: (init?.span ?? nameTok.span).endLine, endColumn: (init?.span ?? nameTok.span).endColumn },
+        };
+      }
       if (isOp(peek(), '=')) {
         const nameTok = advance();
         advance(); // '='
         const value = parseExpression();
+        consumeStatementTerminator(nameTok.value, value.span);
         return {
           kind: 'Assign',
           name: nameTok.value,
@@ -732,6 +1481,7 @@ export function parseSource(
       if (expr.kind === 'Index' && expr.target.kind === 'Ident' && isOp(current(), '=')) {
         advance(); // '='
         const value = parseExpression();
+        consumeStatementTerminator(expr.target.name, value.span);
         return {
           kind: 'Assign',
           name: expr.target.name,
@@ -740,6 +1490,7 @@ export function parseSource(
           span: { ...expr.span, endLine: value.span.endLine, endColumn: value.span.endColumn },
         };
       }
+      consumeStatementTerminator('expressão', expr.span);
       return { kind: 'ExprStmt', expr, span: expr.span };
     }
 
@@ -859,10 +1610,10 @@ function runSemanticAnalysis(
             if (profile.capabilities.requiresExplicitVarDecl) {
               diagnostics.push({
                 id: `sem-undecl-${s.span.line}-${s.span.column}`,
-                severity: 'warning',
-                code: 'W_UNDECLARED_VAR',
+                severity: 'error',
+                code: 'E_UNDECLARED_VAR',
                 message: `Variável "${s.name}" atribuída sem declaração explícita (modo ${profile.name}).`,
-                explanation: `Em ${profile.name}, as variáveis devem ser declaradas antes de serem usadas.`,
+                explanation: `Em ${profile.name}, as variáveis devem ser declaradas com "${varKw}" antes de serem usadas.`,
                 suggestion: `Declare antes com: ${varKw} ${s.name} = ...`,
                 line: s.span.line,
                 column: s.span.column,
@@ -895,10 +1646,10 @@ function runSemanticAnalysis(
           if (!scopeVars.has(s.target) && profile.capabilities.requiresExplicitVarDecl) {
             diagnostics.push({
               id: `sem-input-undecl-${s.span.line}-${s.span.column}`,
-              severity: 'warning',
-              code: 'W_UNDECLARED_VAR',
+              severity: 'error',
+              code: 'E_UNDECLARED_VAR',
               message: `Variável "${s.target}" lida sem declaração prévia (modo ${profile.name}).`,
-              explanation: `Em ${profile.name}, recomenda-se declarar "${s.target}" antes da leitura.`,
+              explanation: `Em ${profile.name}, deve declarar "${s.target}" com "${varKw}" antes da leitura.`,
               suggestion: `Adicione "${varKw} ${s.target}" antes desta linha.`,
               line: s.span.line,
               column: s.span.column,
