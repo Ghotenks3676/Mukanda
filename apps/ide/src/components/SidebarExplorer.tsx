@@ -5,10 +5,7 @@ import {
   Copy,
   CopyMinus,
   Download,
-  FileCode2,
-  FileJson,
   FilePlus,
-  Folder,
   FolderOpen,
   FolderPlus,
   MoreHorizontal,
@@ -22,7 +19,9 @@ import {
 } from 'lucide-react';
 import type { MukCodeFile } from '@mukanda/core';
 import type { ProjectBundle, RecentWorkspaceEntry } from '../types/ide';
+import { isHiddenProjectFile } from '../utils/fileTypes';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
+import { FileTypeIcon, FolderTypeIcon } from './FileTypeIcon';
 
 interface Props {
   projects: ProjectBundle[];
@@ -99,6 +98,7 @@ function buildTree(files: MukCodeFile[], explicitFolders: string[]): TreeNode[] 
   }
 
   for (const file of files) {
+    if (isHiddenProjectFile(file.name) || isHiddenProjectFile(file.path)) continue;
     const rel = (file.path || file.name).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const parts = rel.split('/');
     const fileName = parts[parts.length - 1];
@@ -192,7 +192,6 @@ export const SidebarExplorer: React.FC<Props> = ({
         <input
           ref={importInputRef}
           type="file"
-          accept=".muk,.mukproj,.json"
           multiple
           style={{ display: 'none' }}
           onChange={(e) => {
@@ -237,7 +236,7 @@ export const SidebarExplorer: React.FC<Props> = ({
                   onClick={() => onOpenRecent?.(r)}
                   title={r.path}
                 >
-                  <Folder size={13} color="#c0a06a" />
+                  <FolderTypeIcon name={r.name} size={14} />
                   <span className="vsc-recent-name">{r.name}</span>
                 </button>
               ))}
@@ -329,7 +328,7 @@ export const SidebarExplorer: React.FC<Props> = ({
       },
       {
         id: 'dl-proj',
-        label: `Guardar ${activeProject.project.name}.mukproj`,
+        label: 'Exportar configuração do projecto...',
         icon: <Download size={13} />,
         onSelect: onDownloadProjectFile,
       },
@@ -407,7 +406,7 @@ export const SidebarExplorer: React.FC<Props> = ({
     },
     {
       id: 'download',
-      label: 'Guardar cópia (.muk)',
+      label: 'Guardar cópia',
       icon: <Download size={13} />,
       onSelect: () => onDownloadFile(file),
     },
@@ -417,7 +416,6 @@ export const SidebarExplorer: React.FC<Props> = ({
       icon: <Trash2 size={13} />,
       danger: true,
       separatorBefore: true,
-      disabled: activeProject.files.length <= 1,
       onSelect: () => onDeleteFile(file.path),
     },
   ];
@@ -464,14 +462,14 @@ export const SidebarExplorer: React.FC<Props> = ({
     >
       <span className="vsc-row-icon">
         {kind === 'folder' ? (
-          <Folder size={14} color="#dcb67a" />
+          <FolderTypeIcon name={value || 'pasta'} size={15} />
         ) : (
-          <FileCode2 size={14} color="#4c8dff" />
+          <FileTypeIcon fileName={value || 'ficheiro'} size={14} />
         )}
       </span>
       <input
         className="vsc-inline-input"
-        placeholder={kind === 'file' ? 'nome.muk' : 'nome-da-pasta'}
+        placeholder={kind === 'file' ? 'ex: teste ou notas.txt' : 'nome-da-pasta'}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onCommit}
@@ -535,11 +533,7 @@ export const SidebarExplorer: React.FC<Props> = ({
                 {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
               </span>
               <span className="vsc-row-icon">
-                {isOpen ? (
-                  <FolderOpen size={14} color="#dcb67a" />
-                ) : (
-                  <Folder size={14} color="#c0a06a" />
-                )}
+                <FolderTypeIcon name={node.name} open={isOpen} size={15} />
               </span>
               <span className="vsc-row-label">{node.name}</span>
               {hasDirty && <span className="vsc-dirty-dot" title="Contém alterações não guardadas" />}
@@ -583,7 +577,7 @@ export const SidebarExplorer: React.FC<Props> = ({
             }}
           >
             <span className="vsc-row-icon">
-              <FileCode2 size={14} color={isActive ? '#6aa8ff' : '#4c8dff'} />
+              <FileTypeIcon fileName={node.name} size={14} active={isActive} />
             </span>
             <span className={`vsc-row-label ${isDirty ? 'is-dirty' : ''}`}>
               {node.name}
@@ -608,7 +602,6 @@ export const SidebarExplorer: React.FC<Props> = ({
       <input
         ref={importInputRef}
         type="file"
-        accept=".muk,.mukproj,.json"
         multiple
         style={{ display: 'none' }}
         onChange={(e) => {
@@ -690,20 +683,13 @@ export const SidebarExplorer: React.FC<Props> = ({
             if (e.target === e.currentTarget) setSelectedFolder('');
           }}
         >
-          {renderNodes(tree, 0, '')}
-
-          {/* Project manifest file at bottom, just like package.json in VS Code */}
-          <div
-            className="vsc-tree-row vsc-manifest-row"
-            style={{ paddingLeft: 20 }}
-            title="Configuração do projecto (clique para descarregar cópia)"
-            onClick={onDownloadProjectFile}
-          >
-            <span className="vsc-row-icon">
-              <FileJson size={14} color="#8bc34a" />
-            </span>
-            <span className="vsc-row-label">{activeProject.project.name}.mukproj</span>
-          </div>
+          {tree.length === 0 && !creating ? (
+            <div className="vsc-tree-empty">
+              <span>Pasta vazia. Crie um ficheiro ou pasta acima.</span>
+            </div>
+          ) : (
+            renderNodes(tree, 0, '')
+          )}
         </div>
       )}
 

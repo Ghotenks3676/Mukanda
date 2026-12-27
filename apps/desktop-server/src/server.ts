@@ -103,6 +103,19 @@ function safeRelPath(rel: string): string {
     .join('/');
 }
 
+const IGNORED_DIRS = new Set(['.git', 'node_modules', 'target', 'dist', '.vite', '.gradle', 'build', '__pycache__']);
+const ALLOWED_EXTS = new Set([
+  'muk', 'py', 'cs', 'alg', 'por', 'txt', 'md', 'json', 'toml', 'yaml', 'yml', 'xml', 'csv',
+  'js', 'jsx', 'ts', 'tsx', 'html', 'css', 'sql', 'sh', 'cmd', 'bat', 'ps1', 'log', 'ini', 'rs',
+]);
+
+function isSupportedDiskFile(name: string): boolean {
+  if (name.endsWith('.mukproj')) return false;
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return true; // extensionless files (e.g. `teste`) and dotfiles
+  return ALLOWED_EXTS.has(name.slice(dot + 1).toLowerCase());
+}
+
 function collectProjectEntries(
   baseDir: string,
   relPrefix = ''
@@ -114,16 +127,20 @@ function collectProjectEntries(
     const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
     const full = path.join(baseDir, entry.name);
     if (entry.isDirectory()) {
+      if (IGNORED_DIRS.has(entry.name)) continue;
       folders.push(rel);
       const nested = collectProjectEntries(full, rel);
       folders.push(...nested.folders);
       files.push(...nested.files);
-    } else if (entry.name.endsWith('.muk')) {
+    } else if (isSupportedDiskFile(entry.name)) {
       const stat = fs.statSync(full);
+      if (stat.size > 2 * 1024 * 1024) continue;
+      const buf = fs.readFileSync(full);
+      if (buf.subarray(0, 512).includes(0)) continue;
       files.push({
         path: rel,
         name: entry.name,
-        content: fs.readFileSync(full, 'utf8'),
+        content: buf.toString('utf8'),
         updatedAt: stat.mtime.toISOString(),
       });
     }

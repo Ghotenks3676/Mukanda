@@ -37,6 +37,7 @@ import {
   normalizeKeyword,
 } from '@mukanda/core';
 import type { Diagnostic, NationalLanguageVariant, ProgrammingLanguageId } from '@mukanda/core';
+import { getFileExtension, isMukandaFile } from '../utils/fileTypes';
 
 export interface MukandaEditorHandle {
   insertAtCursor: (text: string, cursorOffsetBack?: number) => void;
@@ -47,6 +48,7 @@ export interface MukandaEditorHandle {
 
 interface Props {
   value: string;
+  fileName?: string;
   variant: NationalLanguageVariant;
   programmingLanguage: ProgrammingLanguageId;
   diagnostics: Diagnostic[];
@@ -185,9 +187,44 @@ function createMukandaStreamLanguage(
   });
 }
 
+function createSimpleTextLanguage(ext: string) {
+  if (ext === 'json' || ext === 'jsonc') {
+    return StreamLanguage.define({
+      token(stream) {
+        if (stream.eatSpace()) return null;
+        if (stream.match(/^"(?:[^"\\]|\\.)*"(?=\s*:)/)) return 'keyword';
+        if (stream.match(/^"(?:[^"\\]|\\.)*"?/)) return 'string';
+        if (stream.match(/^-?[0-9]+(?:\.[0-9]+)?/)) return 'number';
+        if (stream.match(/^(true|false|null)\b/)) return 'bool';
+        if (stream.match(/^\/\/.*/)) return 'comment';
+        stream.next();
+        return null;
+      },
+    });
+  }
+  if (ext === 'md' || ext === 'mdx') {
+    return StreamLanguage.define({
+      token(stream) {
+        if (stream.sol() && stream.match(/^#{1,6}\s.*/)) return 'keyword';
+        if (stream.match(/^`[^`]+`/)) return 'string';
+        if (stream.match(/^\*\*[^*]+\*\*/)) return 'controlKeyword';
+        stream.next();
+        return null;
+      },
+    });
+  }
+  return StreamLanguage.define({
+    token(stream) {
+      stream.skipToEnd();
+      return null;
+    },
+  });
+}
+
 export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(function MukandaCodeEditor(
   {
     value,
+    fileName = '',
     variant,
     programmingLanguage,
     diagnostics,
@@ -236,17 +273,31 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
     onFormatShortcut,
   };
 
-  const diagnosticsRef = useRef<Diagnostic[]>(diagnostics);
-  diagnosticsRef.current = diagnostics;
+  const isMukFile = !fileName || isMukandaFile(fileName);
+  const fileExt = getFileExtension(fileName);
+
+  const diagnosticsRef = useRef<Diagnostic[]>(isMukFile ? diagnostics : []);
+  diagnosticsRef.current = isMukFile ? diagnostics : [];
 
   const breakpointsRef = useRef<number[]>(breakpoints);
   breakpointsRef.current = breakpoints;
 
+  const makeLanguageExtension = (
+    muk: boolean,
+    ext: string,
+    v: NationalLanguageVariant,
+    lang: ProgrammingLanguageId
+  ) => (muk ? createMukandaStreamLanguage(v, lang) : createSimpleTextLanguage(ext));
+
   const makeCompletionExtension = (
+    muk: boolean,
     v: NationalLanguageVariant,
     lang: ProgrammingLanguageId,
     deps: string[]
   ) => {
+    if (!muk) {
+      return [];
+    }
     const grammar = getTargetLanguageGrammar(lang);
     const supported = new Set(grammar.supportedConcepts);
 
@@ -490,9 +541,9 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
         search({ top: true }),
         debugLineField,
         tabCompartment.current.of(EditorState.tabSize.of(tabSize)),
-        langCompartment.current.of(createMukandaStreamLanguage(variant, programmingLanguage)),
+        langCompartment.current.of(makeLanguageExtension(isMukFile, fileExt, variant, programmingLanguage)),
         completionCompartment.current.of(
-          makeCompletionExtension(variant, programmingLanguage, activeDependencies)
+          makeCompletionExtension(isMukFile, variant, programmingLanguage, activeDependencies)
         ),
         themeCompartment.current.of(makeThemeExtension(fontSize, themeId)),
         lintCompartment.current.of(lintSource),
@@ -534,22 +585,22 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
     }
   }, [value]);
 
-  // Reconfigure language, autocomplete & force lint refresh when target language, variant or deps change
+  // Reconfigure language, autocomplete & force lint refresh when file type, target language, variant or deps change
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
       effects: [
         langCompartment.current.reconfigure(
-          createMukandaStreamLanguage(variant, programmingLanguage)
+          makeLanguageExtension(isMukFile, fileExt, variant, programmingLanguage)
         ),
         completionCompartment.current.reconfigure(
-          makeCompletionExtension(variant, programmingLanguage, activeDependencies)
+          makeCompletionExtension(isMukFile, variant, programmingLanguage, activeDependencies)
         ),
       ],
     });
     forceLinting(view);
-  }, [variant, programmingLanguage, activeDependencies]);
+  }, [isMukFile, fileExt, variant, programmingLanguage, activeDependencies]);
 
   // Force lint refresh immediately whenever diagnostics change (e.g. after switching language)
   useEffect(() => {

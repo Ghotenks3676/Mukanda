@@ -56,6 +56,7 @@ const IGNORED_DIRS: &[&str] = &[
 
 const TEXT_EXTENSIONS: &[&str] = &[
     "muk", "py", "cs", "alg", "por", "txt", "md", "json", "toml", "yaml", "yml", "xml", "csv",
+    "js", "jsx", "ts", "tsx", "html", "css", "sql", "sh", "cmd", "bat", "ps1", "log", "ini", "rs",
 ];
 
 fn sanitize_segment(raw: &str) -> String {
@@ -109,7 +110,8 @@ fn is_supported_file(name: &str) -> bool {
     }
     match Path::new(name).extension().and_then(|e| e.to_str()) {
         Some(ext) => TEXT_EXTENSIONS.contains(&ext.to_lowercase().as_str()),
-        None => false,
+        // Allow extensionless files (e.g. `teste`, `README`, `Makefile`) so Múkanda files without `.muk` reload properly
+        None => true,
     }
 }
 
@@ -181,15 +183,21 @@ fn collect_entries_recursive(
                     continue;
                 }
             }
-            if let Ok(content) = fs::read_to_string(&path) {
-                if let Ok(rel) = path.strip_prefix(base) {
-                    let rel_str = rel.to_string_lossy().replace('\\', "/");
-                    files.push(MukCodeFile {
-                        path: rel_str,
-                        name: name.to_string(),
-                        content,
-                        updated_at: String::new(),
-                    });
+            if let Ok(bytes) = fs::read(&path) {
+                // Skip likely binary files containing NUL bytes
+                if bytes.iter().take(512).any(|b| *b == 0) {
+                    continue;
+                }
+                if let Ok(content) = String::from_utf8(bytes) {
+                    if let Ok(rel) = path.strip_prefix(base) {
+                        let rel_str = rel.to_string_lossy().replace('\\', "/");
+                        files.push(MukCodeFile {
+                            path: rel_str,
+                            name: name.to_string(),
+                            content,
+                            updated_at: String::new(),
+                        });
+                    }
                 }
             }
         }
@@ -363,6 +371,7 @@ fn create_workspace_folder(
     project: serde_json::Value,
     starter_file_name: Option<String>,
     starter_content: Option<String>,
+    write_manifest: Option<bool>,
 ) -> Result<ProjectBundle, String> {
     let safe_name = sanitize_segment(&folder_name);
     let target = Path::new(&parent_path).join(&safe_name);
@@ -376,9 +385,12 @@ fn create_workspace_folder(
         );
     }
 
-    let proj_file = format!("{}.mukproj", safe_name);
-    let serialized = serde_json::to_string_pretty(&proj_val).map_err(|e| e.to_string())?;
-    fs::write(target.join(proj_file), serialized).map_err(|e| e.to_string())?;
+    // Only write .mukproj inside the user's folder when explicitly requested
+    if write_manifest.unwrap_or(false) {
+        let proj_file = format!("{}.mukproj", safe_name);
+        let serialized = serde_json::to_string_pretty(&proj_val).map_err(|e| e.to_string())?;
+        fs::write(target.join(proj_file), serialized).map_err(|e| e.to_string())?;
+    }
 
     if let (Some(fname), Some(content)) = (starter_file_name, starter_content) {
         let rel = sanitize_rel_path(&fname)?;

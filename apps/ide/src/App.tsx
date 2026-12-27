@@ -41,11 +41,9 @@ import {
   findVariant,
   formatMukandaCode,
   formatRuntimeValue,
-  generateMinimalStarterCode,
   generateStarterCode,
   getKeywordForConcept,
   getLanguageProfile,
-  parseSource,
   validateForProfile,
 } from '@mukanda/core';
 import type {
@@ -60,23 +58,29 @@ import type {
 import { ContextMenu, type ContextMenuItem } from './components/ContextMenu';
 import { EmptyEditorState } from './components/EmptyEditorState';
 import { ExportModal } from './components/ExportModal';
+import { FileTypeIcon } from './components/FileTypeIcon';
+import { IdeModalWindow } from './components/IdeModalWindow';
 import { LearnEditorTab } from './components/LearnEditorTab';
+import { LibrariesModalContent } from './components/LibrariesModalContent';
 import { MenuBar, type MenuDefinition } from './components/MenuBar';
 import { MukandaCodeEditor, type MukandaEditorHandle } from './components/MukandaCodeEditor';
 import { NewFileDialog, NewProjectDialog } from './components/ProjectDialogs';
 import { SettingsEditorTab } from './components/SettingsEditorTab';
 import { SidebarExplorer } from './components/SidebarExplorer';
-import { SidebarLearn, type LearnTab } from './components/SidebarLearn';
-import { SidebarLexicon, SidebarLibraries } from './components/SidebarLexiconAndLibs';
+import { type LearnTab } from './components/SidebarLearn';
 import {
   SidebarDebug,
   SidebarSearch,
   translateExecutionStatus,
 } from './components/SidebarSearchAndDebug';
-import { SidebarSettings } from './components/SidebarSettings';
 import { TranslateEditorTab } from './components/TranslateEditorTab';
 import { WelcomeTab } from './components/WelcomeTab';
 import { SelectMenu } from './components/ui/Controls';
+import {
+  buildDuplicateFileName,
+  getFileTypeLabel,
+  isMukandaFile,
+} from './utils/fileTypes';
 import {
   DEFAULT_PREFS,
   DEFAULT_PROGRESS,
@@ -164,6 +168,7 @@ export const App: React.FC = () => {
   const [ready, setReady] = useState(false);
 
   const [activityView, setActivityView] = useState<ActivityViewId>('explorer');
+  const [activeModal, setActiveModal] = useState<'lexicon' | 'libraries' | 'learn' | 'settings' | null>(null);
   const [learnSubTab, setLearnSubTab] = useState<LearnTab>('examples');
   const [focusedErrorCode, setFocusedErrorCode] = useState<string | null>(null);
   const [bottomTab, setBottomTab] = useState<BottomDockTab>('console');
@@ -289,7 +294,7 @@ export const App: React.FC = () => {
     activeBundle?.project.programmingLanguage ?? defaultLang;
 
   const parseOutput = useMemo(() => {
-    if (!activeFile || !activeBundle) {
+    if (!activeFile || !activeBundle || !isMukandaFile(activeFile.name)) {
       return { ast: { programName: null, imports: [], statements: [] }, diagnostics: [] as Diagnostic[], tokens: [] };
     }
     const res = validateForProfile(
@@ -394,8 +399,7 @@ export const App: React.FC = () => {
         setPaletteQuery('');
       } else if (mod && key === ',') {
         e.preventDefault();
-        setOpenTabs((prev) => (prev.includes(SETTINGS_TAB) ? prev : [...prev, SETTINGS_TAB]));
-        setActiveFilePath(SETTINGS_TAB);
+        setActiveModal((m) => (m === 'settings' ? null : 'settings'));
       } else if (mod && key === 'n') {
         e.preventDefault();
         setNewFileDialogOpen(true);
@@ -438,26 +442,21 @@ export const App: React.FC = () => {
   }, []);
 
   const openSettingsTab = useCallback(() => {
-    setOpenTabs((prev) => (prev.includes(SETTINGS_TAB) ? prev : [...prev, SETTINGS_TAB]));
-    setActiveFilePath(SETTINGS_TAB);
-    if (isAndroidLayout) setAndroidPane('extra');
-  }, [isAndroidLayout]);
+    setActiveModal('settings');
+  }, []);
 
-  const openLearnTab = useCallback(
-    (subTab?: LearnTab) => {
-      if (subTab) setLearnSubTab(subTab);
-      setOpenTabs((prev) => (prev.includes(LEARN_TAB) ? prev : [...prev, LEARN_TAB]));
-      setActiveFilePath(LEARN_TAB);
-      if (isAndroidLayout) setAndroidPane('editor');
-    },
-    [isAndroidLayout]
-  );
+  const openLearnTab = useCallback((subTab?: LearnTab) => {
+    if (subTab) setLearnSubTab(subTab);
+    setActiveModal('learn');
+  }, []);
 
   const openTranslateTab = useCallback(() => {
-    setOpenTabs((prev) => (prev.includes(TRANSLATE_TAB) ? prev : [...prev, TRANSLATE_TAB]));
-    setActiveFilePath(TRANSLATE_TAB);
-    if (isAndroidLayout) setAndroidPane('editor');
-  }, [isAndroidLayout]);
+    setActiveModal('lexicon');
+  }, []);
+
+  const openLibrariesModal = useCallback(() => {
+    setActiveModal('libraries');
+  }, []);
 
   const openWelcomeTab = useCallback(() => {
     setOpenTabs((prev) => (prev.includes(WELCOME_TAB) ? prev : [...prev, WELCOME_TAB]));
@@ -599,9 +598,8 @@ export const App: React.FC = () => {
     const now = new Date().toISOString();
     const natLangId = opts.nationalLanguageId ?? activePack.id;
     const varId = opts.variantId ?? activeVariant.id;
-    const { variant: chosenVariant } = findVariant(packs, natLangId, varId);
+    const { variant: _chosenVariant } = findVariant(packs, natLangId, varId);
     const chosenProgLang = opts.programmingLanguage ?? activeProgLang;
-    const starterContent = generateMinimalStarterCode(chosenProgLang, chosenVariant, opts.name);
 
     // On Tauri desktop (Windows / Linux), ask where on disk to create the new folder!
     if (isTauriRuntime() && hostInfo.platform !== 'android') {
@@ -614,8 +612,6 @@ export const App: React.FC = () => {
           programmingLanguage: chosenProgLang,
           nationalLanguageId: natLangId,
           variantId: varId,
-          starterFileName: 'principal.muk',
-          starterContent,
         });
         registerOpenedBundle(bundle);
         showToast(`Pasta "${opts.name}" criada em ${bundle.rootPath}.`);
@@ -636,7 +632,7 @@ export const App: React.FC = () => {
       programmingLanguage: chosenProgLang,
       nationalLanguageId: natLangId,
       variantId: varId,
-      entryFile: 'principal.muk',
+      entryFile: '',
       folders: [],
       dependencies: ['mukanda.matematica'],
       settings: {
@@ -651,14 +647,7 @@ export const App: React.FC = () => {
     const bundle: ProjectBundle = {
       project: newProj,
       storageMode: hostInfo.isTauri ? 'managed' : 'local',
-      files: [
-        {
-          path: 'principal.muk',
-          name: 'principal.muk',
-          updatedAt: now,
-          content: starterContent,
-        },
-      ],
+      files: [],
     };
     if (hostInfo.serverOnline) void saveProjectToServer(bundle);
     registerOpenedBundle(bundle);
@@ -710,9 +699,10 @@ export const App: React.FC = () => {
     if (!activeBundle) return;
     const cleanLeaf = rawName.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     if (!cleanLeaf) return;
-    const withExt = cleanLeaf.endsWith('.muk') ? cleanLeaf : `${cleanLeaf}.muk`;
-    const fullPath = parentFolder ? `${parentFolder}/${withExt}` : withExt;
-    const leafName = fullPath.split('/').pop() ?? withExt;
+    // Never force or append `.muk` — preserve exact name typed by the user (`teste`, `teste.txt`, `app.muk`).
+    // Extensionless files are still recognized internally as Múkanda code files.
+    const fullPath = parentFolder ? `${parentFolder}/${cleanLeaf}` : cleanLeaf;
+    const leafName = fullPath.split('/').pop() ?? cleanLeaf;
     if (activeBundle.files.some((f) => f.path === fullPath)) {
       showToast(`O ficheiro "${fullPath}" já existe.`);
       return;
@@ -726,23 +716,25 @@ export const App: React.FC = () => {
       new Set([...(activeBundle.project.folders ?? []), ...derivedFolders])
     ).sort();
     const now = new Date().toISOString();
+    // New files always start completely empty.
     const newFile: MukCodeFile = {
       path: fullPath,
       name: leafName,
       updatedAt: now,
-      content: generateMinimalStarterCode(
-        activeBundle.project.programmingLanguage,
-        activeVariant,
-        leafName.replace(/\.muk$/, '')
-      ),
+      content: '',
     };
     const nextBundle: ProjectBundle = {
       ...activeBundle,
-      project: { ...activeBundle.project, folders: nextFolders, updatedAt: now },
+      project: {
+        ...activeBundle.project,
+        entryFile: activeBundle.project.entryFile || (isMukandaFile(leafName) ? fullPath : ''),
+        folders: nextFolders,
+        updatedAt: now,
+      },
       files: [...activeBundle.files, newFile],
     };
     updateProjectBundle(nextBundle);
-    void saveFileToDevice(nextBundle, fullPath, newFile.content, hostInfo.serverOnline);
+    void saveFileToDevice(nextBundle, fullPath, '', hostInfo.serverOnline);
     handleSelectFile(fullPath);
   };
 
@@ -840,7 +832,7 @@ export const App: React.FC = () => {
     if (!activeBundle) return;
     const cleanLeaf = rawNewName.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     if (!cleanLeaf) return;
-    const newLeaf = cleanLeaf.endsWith('.muk') ? cleanLeaf : `${cleanLeaf}.muk`;
+    const newLeaf = cleanLeaf;
     const parent = oldPath.includes('/') ? oldPath.slice(0, oldPath.lastIndexOf('/')) : '';
     const newPath = parent ? `${parent}/${newLeaf}` : newLeaf;
     if (activeBundle.files.some((f) => f.path === newPath)) return;
@@ -866,12 +858,11 @@ export const App: React.FC = () => {
     const src = activeBundle.files.find((f) => f.path === path);
     if (!src) return;
     const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-    const base = src.name.replace(/\.muk$/, '');
-    let copyLeaf = `${base}_copia.muk`;
+    let copyLeaf = buildDuplicateFileName(src.name, '_copia');
     let copyPath = parent ? `${parent}/${copyLeaf}` : copyLeaf;
     let idx = 2;
     while (activeBundle.files.some((f) => f.path === copyPath)) {
-      copyLeaf = `${base}_copia${idx++}.muk`;
+      copyLeaf = buildDuplicateFileName(src.name, `_copia${idx++}`);
       copyPath = parent ? `${parent}/${copyLeaf}` : copyLeaf;
     }
     const now = new Date().toISOString();
@@ -883,21 +874,21 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteFile = (path: string) => {
-    if (!activeBundle || activeBundle.files.length <= 1) return;
+    if (!activeBundle) return;
     const remaining = activeBundle.files.filter((f) => f.path !== path);
     updateProjectBundle({
       ...activeBundle,
       project: {
         ...activeBundle.project,
-        entryFile: activeBundle.project.entryFile === path ? remaining[0].path : activeBundle.project.entryFile,
+        entryFile: activeBundle.project.entryFile === path ? (remaining[0]?.path ?? '') : activeBundle.project.entryFile,
         updatedAt: new Date().toISOString(),
       },
       files: remaining,
     });
     const nextTabs = openTabs.filter((t) => t !== path);
-    setOpenTabs(nextTabs.length > 0 ? nextTabs : [remaining[0].path]);
+    setOpenTabs(nextTabs);
     if (activeFilePath === path) {
-      setActiveFilePath(nextTabs[0] ?? remaining[0].path);
+      setActiveFilePath(nextTabs[nextTabs.length - 1] ?? remaining[0]?.path ?? '');
     }
     void deleteEntryOnDevice(activeBundle, path, hostInfo.serverOnline);
   };
@@ -1008,7 +999,7 @@ export const App: React.FC = () => {
           }
           return;
         }
-        const safeName = file.name.endsWith('.muk') ? file.name : `${file.name}.muk`;
+        const safeName = file.name;
         const now = new Date().toISOString();
         const exists = activeBundle.files.some((f) => f.path === safeName);
         const nextFiles = exists
@@ -1079,6 +1070,10 @@ export const App: React.FC = () => {
 
   const ensureVM = (): MukandaVM | null => {
     if (!activeBundle || !activeFile) return null;
+    if (!isMukandaFile(activeFile.name)) {
+      showToast(`"${activeFile.name}" não é um ficheiro Múkanda (.muk ou sem extensão).`);
+      return null;
+    }
     const syntaxErrors = parseOutput.diagnostics.filter((d) => d.severity === 'error');
     if (syntaxErrors.length > 0) {
       if (isAndroidLayout) setAndroidPane('console');
@@ -1315,7 +1310,7 @@ export const App: React.FC = () => {
         items: [
           {
             id: 'new-file',
-            label: 'Novo ficheiro (.muk)...',
+            label: 'Novo ficheiro...',
             icon: <FilePlus2 size={13} />,
             shortcut: 'Ctrl+N',
             onSelect: () => {
@@ -1524,56 +1519,41 @@ export const App: React.FC = () => {
             id: 'open-lexicon',
             label: 'Línguas nacionais e variantes',
             icon: <Languages size={13} />,
-            onSelect: () => openSidebarPanel('lexicon'),
+            onSelect: openTranslateTab,
           },
           {
             id: 'open-libs',
             label: 'Bibliotecas e módulos',
             icon: <Package size={13} />,
-            onSelect: () => openSidebarPanel('libraries'),
+            onSelect: openLibrariesModal,
           },
           {
             id: 'learn-ex',
             label: 'Biblioteca de exemplos',
             icon: <BookOpen size={13} />,
             separatorBefore: true,
-            onSelect: () => {
-              setLearnSubTab('examples');
-              openSidebarPanel('learn');
-            },
+            onSelect: () => openLearnTab('examples'),
           },
           {
             id: 'learn-tut',
             label: 'Tutoriais guiados',
-            onSelect: () => {
-              setLearnSubTab('tutorials');
-              openSidebarPanel('learn');
-            },
+            onSelect: () => openLearnTab('tutorials'),
           },
           {
             id: 'learn-exer',
             label: 'Exercícios práticos',
-            onSelect: () => {
-              setLearnSubTab('exercises');
-              openSidebarPanel('learn');
-            },
+            onSelect: () => openLearnTab('exercises'),
           },
           {
             id: 'learn-dict',
             label: 'Dicionário de programação',
             separatorBefore: true,
-            onSelect: () => {
-              setLearnSubTab('dictionary');
-              openSidebarPanel('learn');
-            },
+            onSelect: () => openLearnTab('dictionary'),
           },
           {
             id: 'learn-err',
             label: 'Explicação de erros',
-            onSelect: () => {
-              setLearnSubTab('errors');
-              openSidebarPanel('learn');
-            },
+            onSelect: () => openLearnTab('errors'),
           },
         ],
       },
@@ -1704,117 +1684,10 @@ export const App: React.FC = () => {
           />
         );
       case 'lexicon':
-        return (
-          <SidebarLexicon
-            packs={packs}
-            activePack={activePack}
-            activeVariant={activeVariant}
-            activeProgrammingLanguage={activeProgLang}
-            onSelectPackVariant={handleSelectPackVariant}
-            onUpdatePacks={(next) => {
-              setPacks(next);
-              saveLexicons(next);
-            }}
-            onInsertSnippet={(snippet) => {
-              if (!activeFile) {
-                showToast('Abra um ficheiro para inserir o excerto.');
-                return;
-              }
-              if (isAndroidLayout) setAndroidPane('editor');
-              editorRef.current?.insertAtCursor(snippet + '\n');
-            }}
-            onOpenFullTab={openTranslateTab}
-          />
-        );
       case 'libraries':
-        return (
-          <SidebarLibraries
-            activeDependencies={activeBundle?.project.dependencies ?? []}
-            programmingLanguage={activeProgLang}
-            onToggleDependency={handleToggleDependency}
-            onInsertImport={handleInsertImport}
-          />
-        );
       case 'learn':
-        return (
-          <SidebarLearn
-            activeSubTab={learnSubTab}
-            focusedErrorCode={focusedErrorCode}
-            currentEditorCode={activeFile?.content ?? ''}
-            nationalLanguageId={activePack.id}
-            variant={activeVariant}
-            programmingLanguage={activeProgLang}
-            progress={progress}
-            onChangeSubTab={setLearnSubTab}
-            onOpenExampleInEditor={handleOpenExample}
-            onLoadStarterInEditor={handleLoadStarter}
-            onMarkTutorialDone={(id) => {
-              setProgress((prev) => {
-                const next = {
-                  ...prev,
-                  completedTutorials: prev.completedTutorials.includes(id)
-                    ? prev.completedTutorials
-                    : [...prev.completedTutorials, id],
-                  lastActivityAt: new Date().toISOString(),
-                };
-                saveProgress(next);
-                return next;
-              });
-            }}
-            onMarkExerciseDone={(id) => {
-              setProgress((prev) => {
-                const next = {
-                  ...prev,
-                  completedExercises: prev.completedExercises.includes(id)
-                    ? prev.completedExercises
-                    : [...prev.completedExercises, id],
-                  lastActivityAt: new Date().toISOString(),
-                };
-                saveProgress(next);
-                return next;
-              });
-            }}
-            onResetProgress={() => {
-              const reset = { ...DEFAULT_PROGRESS, lastActivityAt: new Date().toISOString() };
-              setProgress(reset);
-              saveProgress(reset);
-              showToast('Progresso de aprendizagem reposto.');
-            }}
-            onOpenFullTab={() => openLearnTab()}
-          />
-        );
       case 'settings':
-        return (
-          <SidebarSettings
-            prefs={prefs}
-            programmingLanguage={activeProgLang}
-            hostInfo={hostInfo}
-            packs={packs}
-            activePackId={activePack.id}
-            activeVariantId={activeVariant.id}
-            projectName={activeBundle?.project.name ?? 'Sem pasta aberta'}
-            onUpdatePrefs={updatePrefs}
-            onChangeProgrammingLanguage={handleProgrammingLanguageChange}
-            onSelectPackVariant={handleSelectPackVariant}
-            onConvertActiveFile={handleConvertActiveFileToTarget}
-            onExportProjectBackup={() => {
-              if (!activeBundle) {
-                showToast('Abra uma pasta para exportar backup.');
-                return;
-              }
-              downloadTextFile(
-                `${activeBundle.project.name}.mukproj.json`,
-                JSON.stringify(activeBundle, null, 2)
-              );
-              showToast(`Backup de "${activeBundle.project.name}" exportado.`);
-            }}
-            onResetPrefs={() => {
-              setPrefs(DEFAULT_PREFS);
-              savePrefs(DEFAULT_PREFS);
-              showToast('Preferências da IDE repostas.');
-            }}
-          />
-        );
+        return renderSidebarContent('explorer');
     }
   };
 
@@ -1871,9 +1744,7 @@ export const App: React.FC = () => {
               style={{ height: 24, padding: '0 8px', fontSize: 11 }}
               onClick={() => {
                 setFocusedErrorCode(snapshot.error?.code ?? null);
-                setLearnSubTab('errors');
-                if (isAndroidLayout) setAndroidPane('learn');
-                else openSidebarPanel('learn');
+                openLearnTab('errors');
               }}
             >
               Explicar erro
@@ -1919,9 +1790,7 @@ export const App: React.FC = () => {
                 onClick={(e) => {
                   e.stopPropagation();
                   setFocusedErrorCode(d.code);
-                  setLearnSubTab('errors');
-                  if (isAndroidLayout) setAndroidPane('learn');
-                  else openSidebarPanel('learn');
+                  openLearnTab('errors');
                 }}
               >
                 Explicar
@@ -2105,7 +1974,6 @@ export const App: React.FC = () => {
     <input
       ref={fileUploadRef}
       type="file"
-      accept=".muk,.mukproj,.json"
       multiple
       style={{ display: 'none' }}
       onChange={(e) => {
@@ -2182,6 +2050,7 @@ export const App: React.FC = () => {
         <MukandaCodeEditor
           ref={editorRef}
           value={activeFile.content}
+          fileName={activeFile.name}
           variant={activeVariant}
           programmingLanguage={activeBundle.project.programmingLanguage}
           diagnostics={allDiagnostics}
@@ -2375,8 +2244,10 @@ export const App: React.FC = () => {
                 <GraduationCap size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
               ) : tabPath === TRANSLATE_TAB ? (
                 <Languages size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+              ) : tabPath === WELCOME_TAB ? (
+                <Sparkles size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
               ) : (
-                <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+                <FileTypeIcon fileName={fileObj!.name} size={13} active={isActive} />
               )}
               <span className="browser-tab-title">{tabTitle}</span>
               <span className="tab-status-slot">
@@ -2401,13 +2272,175 @@ export const App: React.FC = () => {
         <button
           type="button"
           className="browser-tab-new"
-          title="Novo ficheiro (.muk)"
+          title="Novo ficheiro"
           onClick={() => (activeBundle ? setNewFileDialogOpen(true) : setNewProjDialogOpen(true))}
         >
           <Plus size={14} />
         </button>
       )}
     </div>
+  );
+
+  const renderIdeModals = () => (
+    <>
+      <IdeModalWindow
+        open={activeModal === 'lexicon'}
+        title="Línguas Nacionais e Vocabulário"
+        subtitle={`${activePack.name} · ${activeVariant.name} (${activeVariant.region})`}
+        icon={<Languages size={18} color="var(--accent)" />}
+        maxWidth={1180}
+        onClose={() => setActiveModal(null)}
+      >
+        <TranslateEditorTab
+          packs={packs}
+          activePack={activePack}
+          activeVariant={activeVariant}
+          activeProgrammingLanguage={activeProgLang}
+          activeFileContent={activeFile?.content ?? null}
+          activeFileName={activeFile?.name ?? null}
+          onSelectPackVariant={handleSelectPackVariant}
+          onChangeProgrammingLanguage={handleProgrammingLanguageChange}
+          onUpdatePacks={(next) => {
+            setPacks(next);
+            saveLexicons(next);
+          }}
+          onApplyCodeToEditor={(nextCode) => {
+            if (!activeBundle || !activeFile) {
+              ensureScratchWorkspace(activeProgLang, 'traduzido', nextCode);
+              showToast('Código traduzido aberto em rascunho.');
+              setActiveModal(null);
+              return;
+            }
+            const now = new Date().toISOString();
+            updateProjectBundle({
+              ...activeBundle,
+              files: activeBundle.files.map((f) =>
+                f.path === activeFile.path ? { ...f, content: nextCode, updatedAt: now } : f
+              ),
+            });
+            setActiveModal(null);
+            showToast(`Código traduzido aplicado em "${activeFile.name}".`);
+          }}
+          onInsertSnippet={(snippet) => {
+            if (!activeBundle || !activeFile) {
+              ensureScratchWorkspace(activeProgLang, 'rascunho', snippet + '\n');
+              setActiveModal(null);
+              return;
+            }
+            setActiveModal(null);
+            setTimeout(() => editorRef.current?.insertAtCursor(snippet + '\n'), 40);
+          }}
+        />
+      </IdeModalWindow>
+
+      <IdeModalWindow
+        open={activeModal === 'libraries'}
+        title="Bibliotecas e Módulos"
+        subtitle={`${activeBundle?.project.dependencies.length ?? 0} activa(s) · Perfil ${langProfile.name}`}
+        icon={<Package size={18} color="var(--accent)" />}
+        maxWidth={1060}
+        onClose={() => setActiveModal(null)}
+      >
+        <LibrariesModalContent
+          activeDependencies={activeBundle?.project.dependencies ?? []}
+          programmingLanguage={activeProgLang}
+          hasActiveFile={Boolean(activeFile && isMukandaFile(activeFile.name))}
+          onToggleDependency={handleToggleDependency}
+          onInsertImport={(libId) => {
+            handleInsertImport(libId);
+            setActiveModal(null);
+          }}
+        />
+      </IdeModalWindow>
+
+      <IdeModalWindow
+        open={activeModal === 'learn'}
+        title="Centro de Aprendizagem"
+        subtitle={`Exemplos, tutoriais, exercícios, dicionário e guia de erros · ${langProfile.name}`}
+        icon={<GraduationCap size={18} color="var(--accent)" />}
+        maxWidth={1180}
+        onClose={() => setActiveModal(null)}
+      >
+        <LearnEditorTab
+          activeSubTab={learnSubTab}
+          focusedErrorCode={focusedErrorCode}
+          currentEditorCode={activeFile?.content ?? ''}
+          pack={activePack}
+          variant={activeVariant}
+          programmingLanguage={activeProgLang}
+          progress={progress}
+          onChangeSubTab={setLearnSubTab}
+          onOpenExampleInEditor={(ex) => {
+            handleOpenExample(ex);
+            setActiveModal(null);
+          }}
+          onLoadStarterInEditor={(fileName, code, targetLang) => {
+            handleLoadStarter(fileName, code, targetLang);
+            setActiveModal(null);
+          }}
+          onMarkTutorialDone={(id) => {
+            setProgress((prev) => {
+              const next = {
+                ...prev,
+                completedTutorials: prev.completedTutorials.includes(id)
+                  ? prev.completedTutorials
+                  : [...prev.completedTutorials, id],
+                lastActivityAt: new Date().toISOString(),
+              };
+              saveProgress(next);
+              return next;
+            });
+          }}
+          onMarkExerciseDone={(id) => {
+            setProgress((prev) => {
+              const next = {
+                ...prev,
+                completedExercises: prev.completedExercises.includes(id)
+                  ? prev.completedExercises
+                  : [...prev.completedExercises, id],
+                lastActivityAt: new Date().toISOString(),
+              };
+              saveProgress(next);
+              return next;
+            });
+          }}
+          onResetProgress={() => {
+            const reset = { ...DEFAULT_PROGRESS, lastActivityAt: new Date().toISOString() };
+            setProgress(reset);
+            saveProgress(reset);
+            showToast('Progresso de aprendizagem reposto.');
+          }}
+        />
+      </IdeModalWindow>
+
+      <IdeModalWindow
+        open={activeModal === 'settings'}
+        title="Configurações"
+        subtitle="Editor, aparência, execução, linguagem de destino e ambiente"
+        icon={<Settings size={18} color="var(--accent)" />}
+        maxWidth={980}
+        onClose={() => setActiveModal(null)}
+      >
+        <SettingsEditorTab
+          prefs={prefs}
+          hasWorkspace={Boolean(activeBundle)}
+          workspaceName={activeBundle?.project.name}
+          programmingLanguage={activeProgLang}
+          nationalLanguageId={activePack.id}
+          variantId={activeVariant.id}
+          packs={packs}
+          hostInfo={hostInfo}
+          onUpdatePrefs={updatePrefs}
+          onResetPrefs={() => {
+            setPrefs(DEFAULT_PREFS);
+            savePrefs(DEFAULT_PREFS);
+            showToast('Definições repostas para os valores padrão.');
+          }}
+          onChangeProgrammingLanguage={handleProgrammingLanguageChange}
+          onSelectPackVariant={handleSelectPackVariant}
+        />
+      </IdeModalWindow>
+    </>
   );
 
   // Android Touch Layout
@@ -2483,8 +2516,7 @@ export const App: React.FC = () => {
                   <button
                     className="menu-item"
                     onClick={() => {
-                      setActivityView('lexicon');
-                      setAndroidPane('extra');
+                      openTranslateTab();
                       setAndroidMenuOpen(false);
                     }}
                   >
@@ -2493,8 +2525,7 @@ export const App: React.FC = () => {
                   <button
                     className="menu-item"
                     onClick={() => {
-                      setActivityView('libraries');
-                      setAndroidPane('extra');
+                      openLibrariesModal();
                       setAndroidMenuOpen(false);
                     }}
                   >
@@ -2513,8 +2544,7 @@ export const App: React.FC = () => {
                   <button
                     className="menu-item"
                     onClick={() => {
-                      setActivityView('settings');
-                      setAndroidPane('extra');
+                      openSettingsTab();
                       setAndroidMenuOpen(false);
                     }}
                   >
@@ -2670,7 +2700,7 @@ export const App: React.FC = () => {
             <Bug size={18} />
             <span>Depurar</span>
           </button>
-          <button className={`android-nav-btn ${androidPane === 'learn' ? 'active' : ''}`} onClick={() => setAndroidPane('learn')}>
+          <button className={`android-nav-btn ${activeModal === 'learn' ? 'active' : ''}`} onClick={() => openLearnTab()}>
             <GraduationCap size={18} />
             <span>Aprender</span>
           </button>
@@ -2705,6 +2735,8 @@ export const App: React.FC = () => {
           onCreate={handleCreateFile}
         />
 
+        {renderIdeModals()}
+
         {statusBanner && <div className="toast-banner">{statusBanner}</div>}
       </div>
     );
@@ -2737,7 +2769,7 @@ export const App: React.FC = () => {
   const paletteCommands: { id: string; label: string; shortcut?: string; action: () => void }[] = [
     { id: 'cmd-open-folder', label: 'Ficheiro: Abrir Pasta...', shortcut: 'Ctrl+K Ctrl+O', action: () => void handleOpenFolder() },
     { id: 'cmd-new-folder', label: 'Ficheiro: Criar Nova Pasta de Projecto...', action: () => setNewProjDialogOpen(true) },
-    { id: 'cmd-new-file', label: 'Ficheiro: Novo Ficheiro (.muk)...', shortcut: 'Ctrl+N', action: () => (activeBundle ? setNewFileDialogOpen(true) : setNewProjDialogOpen(true)) },
+    { id: 'cmd-new-file', label: 'Ficheiro: Novo Ficheiro...', shortcut: 'Ctrl+N', action: () => (activeBundle ? setNewFileDialogOpen(true) : setNewProjDialogOpen(true)) },
     { id: 'cmd-open-file', label: 'Ficheiro: Abrir Ficheiro...', shortcut: 'Ctrl+O', action: () => fileUploadRef.current?.click() },
     ...(activeBundle ? [{ id: 'cmd-close-folder', label: 'Ficheiro: Fechar Pasta', action: handleCloseFolder }] : []),
     ...(activeFile
@@ -2749,9 +2781,10 @@ export const App: React.FC = () => {
           { id: 'cmd-export', label: 'Exportar: Converter e Exportar Código...', action: () => setExportOpen(true) },
         ]
       : []),
-    { id: 'cmd-settings', label: 'Preferências: Abrir Definições', shortcut: 'Ctrl+,', action: openSettingsTab },
+    { id: 'cmd-settings', label: 'Preferências: Abrir Configurações', shortcut: 'Ctrl+,', action: openSettingsTab },
     { id: 'cmd-learn', label: 'Aprender: Abrir Centro de Aprendizagem', action: () => openLearnTab() },
-    { id: 'cmd-translate', label: 'Tradução: Abrir Vocabulários & Tradutor', action: openTranslateTab },
+    { id: 'cmd-translate', label: 'Tradução: Abrir Línguas e Vocabulário', action: openTranslateTab },
+    { id: 'cmd-libraries', label: 'Bibliotecas: Gerir Bibliotecas e Módulos', action: openLibrariesModal },
     { id: 'cmd-welcome', label: 'Ajuda: Boas-vindas', action: openWelcomeTab },
     {
       id: 'cmd-theme',
@@ -2901,7 +2934,11 @@ export const App: React.FC = () => {
         <nav className="vsc-activitybar" aria-label="Barra de actividades">
           <div className="vsc-activity-group">
             {activityItems.map((item) => {
-              const isActive = prefs.sidebarOpen && activityView === item.id;
+              const isModalItem =
+                item.id === 'lexicon' || item.id === 'libraries' || item.id === 'learn';
+              const isActive = isModalItem
+                ? activeModal === item.id
+                : prefs.sidebarOpen && activityView === item.id;
               return (
                 <button
                   key={item.id}
@@ -2909,7 +2946,10 @@ export const App: React.FC = () => {
                   className={`vsc-activity-btn ${isActive ? 'active' : ''}`}
                   title={item.label}
                   onClick={() => {
-                    if (prefs.sidebarOpen && activityView === item.id) {
+                    if (item.id === 'lexicon' || item.id === 'libraries' || item.id === 'learn') {
+                      const modalId = item.id;
+                      setActiveModal((curr) => (curr === modalId ? null : modalId));
+                    } else if (prefs.sidebarOpen && activityView === item.id) {
                       updatePrefs({ sidebarOpen: false });
                     } else {
                       setActivityView(item.id);
@@ -2925,9 +2965,9 @@ export const App: React.FC = () => {
           <div className="vsc-activity-group">
             <button
               type="button"
-              className={`vsc-activity-btn ${activeFilePath === SETTINGS_TAB ? 'active' : ''}`}
-              title="Definições (Ctrl+,)"
-              onClick={openSettingsTab}
+              className={`vsc-activity-btn ${activeModal === 'settings' ? 'active' : ''}`}
+              title="Configurações (Ctrl+,)"
+              onClick={() => setActiveModal((curr) => (curr === 'settings' ? null : 'settings'))}
             >
               <Settings size={20} strokeWidth={1.6} />
             </button>
@@ -2984,8 +3024,10 @@ export const App: React.FC = () => {
                         <GraduationCap size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
                       ) : isTranslate ? (
                         <Languages size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
+                      ) : tabPath === WELCOME_TAB ? (
+                        <Sparkles size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
                       ) : (
-                        <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
+                        <FileTypeIcon fileName={fileObj!.name} size={13} active={isActive} />
                       )}
                       <span>{title}</span>
                       {isDirty && <span className="tab-dirty-dot" title="Alterações por guardar" />}
@@ -3061,16 +3103,27 @@ export const App: React.FC = () => {
                 {activeFile.path.split('/').map((part, idx, arr) => (
                   <React.Fragment key={`${part}-${idx}`}>
                     <span style={{ opacity: 0.55 }}>&rsaquo;</span>
-                    <span style={idx === arr.length - 1 ? { color: 'var(--text-primary)' } : undefined}>
-                      {part}
-                    </span>
+                    {idx === arr.length - 1 ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--text-primary)' }}>
+                        <FileTypeIcon fileName={part} size={12} active />
+                        {part}
+                      </span>
+                    ) : (
+                      <span>{part}</span>
+                    )}
                   </React.Fragment>
                 ))}
               </div>
               <div className="vsc-breadcrumb-trail" style={{ flexShrink: 0 }}>
-                <span>{langProfile.name}</span>
-                <span style={{ opacity: 0.55 }}>·</span>
-                <span>{activePack.name} ({activeVariant.region})</span>
+                <span>{getFileTypeLabel(activeFile.name)}</span>
+                {isMukandaFile(activeFile.name) && (
+                  <>
+                    <span style={{ opacity: 0.55 }}>·</span>
+                    <span>{langProfile.name}</span>
+                    <span style={{ opacity: 0.55 }}>·</span>
+                    <span>{activePack.name} ({activeVariant.region})</span>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -3195,7 +3248,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="vsc-status-item"
-            onClick={() => openSidebarPanel('lexicon')}
+            onClick={openTranslateTab}
             title="Alterar língua nacional e variante"
           >
             <span>{activePack.name} · {activeVariant.region}</span>
@@ -3281,10 +3334,10 @@ export const App: React.FC = () => {
                       }}
                     >
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Code2 size={14} color="var(--accent)" /> {f.path}
+                        <FileTypeIcon fileName={f.name} size={14} /> {f.path}
                       </span>
                       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        {f.path === activeBundle?.project.entryFile ? 'Principal' : '.muk'}
+                        {f.path === activeBundle?.project.entryFile ? 'Principal' : getFileTypeLabel(f.name)}
                       </span>
                     </button>
                   ))}
@@ -3375,6 +3428,8 @@ export const App: React.FC = () => {
       />
 
       {statusBanner && <div className="toast-banner">{statusBanner}</div>}
+
+      {renderIdeModals()}
 
       {contextMenu && (
         <ContextMenu

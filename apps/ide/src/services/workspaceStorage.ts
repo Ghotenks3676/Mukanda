@@ -12,6 +12,7 @@ import type {
 
 const LS_PROJECTS_KEY = 'kisoneku.projects.v2';
 const LS_ACTIVE_PROJECT_KEY = 'kisoneku.activeProjectId.v2';
+const LS_DIR_PREFS_KEY = 'kisoneku.dirPrefs.v1';
 const LS_RECENTS_KEY = 'kisoneku.recents.v1';
 const LS_LEXICONS_KEY = 'kisoneku.lexicons.v1';
 const LS_PREFS_KEY = 'kisoneku.prefs.v2';
@@ -162,6 +163,54 @@ export async function pickFolderNative(title = 'Abrir Pasta'): Promise<string | 
   }
 }
 
+interface StoredDirPrefs {
+  programmingLanguage: ProgrammingLanguageId;
+  nationalLanguageId: string;
+  variantId: string;
+  entryFile?: string;
+  dependencies?: string[];
+}
+
+export function loadDirPrefs(rootKey: string): StoredDirPrefs | null {
+  try {
+    const raw = localStorage.getItem(LS_DIR_PREFS_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, StoredDirPrefs>;
+    return map[rootKey] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDirPrefs(rootKey: string, prefs: StoredDirPrefs) {
+  try {
+    const raw = localStorage.getItem(LS_DIR_PREFS_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, StoredDirPrefs>) : {};
+    map[rootKey] = prefs;
+    localStorage.setItem(LS_DIR_PREFS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function applyStoredDirPrefs(bundle: ProjectBundle): ProjectBundle {
+  const key = bundle.rootPath || bundle.project.rootPath;
+  if (!key) return bundle;
+  const saved = loadDirPrefs(key);
+  if (!saved) return bundle;
+  return {
+    ...bundle,
+    project: {
+      ...bundle.project,
+      programmingLanguage: saved.programmingLanguage ?? bundle.project.programmingLanguage,
+      nationalLanguageId: saved.nationalLanguageId ?? bundle.project.nationalLanguageId,
+      variantId: saved.variantId ?? bundle.project.variantId,
+      entryFile: saved.entryFile ?? bundle.project.entryFile,
+      dependencies: saved.dependencies ?? bundle.project.dependencies,
+    },
+  };
+}
+
 /**
  * Opens a real directory path on disk (Tauri desktop or desktop-server).
  */
@@ -170,7 +219,8 @@ export async function openDirectoryAtPath(
   serverOnline: boolean
 ): Promise<ProjectBundle> {
   if (isTauriRuntime()) {
-    return await invoke<ProjectBundle>('open_directory', { path: dirPath });
+    const bundle = await invoke<ProjectBundle>('open_directory', { path: dirPath });
+    return applyStoredDirPrefs(bundle);
   }
   if (serverOnline) {
     const res = await fetch('/api/fs/open-dir', {
@@ -180,7 +230,7 @@ export async function openDirectoryAtPath(
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? 'Falha ao abrir pasta.');
-    return data as ProjectBundle;
+    return applyStoredDirPrefs(data as ProjectBundle);
   }
   throw new Error('Acesso directo por caminho não disponível neste navegador.');
 }
@@ -192,8 +242,11 @@ async function readBrowserDirectoryRecursive(
   folders: string[] = []
 ): Promise<{ files: MukCodeFile[]; folders: string[]; mukproj: MukProjFile | null }> {
   let mukproj: MukProjFile | null = null;
-  const IGNORED = new Set(['.git', 'node_modules', 'target', 'dist', '.vite', '__pycache__']);
-  const ALLOWED = new Set(['muk', 'py', 'cs', 'alg', 'por', 'txt', 'md', 'json', 'toml']);
+  const IGNORED = new Set(['.git', 'node_modules', 'target', 'dist', '.vite', '.gradle', 'build', '__pycache__']);
+  const ALLOWED = new Set([
+    'muk', 'py', 'cs', 'alg', 'por', 'txt', 'md', 'json', 'toml', 'yaml', 'yml', 'xml', 'csv',
+    'js', 'jsx', 'ts', 'tsx', 'html', 'css', 'sql', 'sh', 'cmd', 'bat', 'ps1', 'log', 'ini', 'rs',
+  ]);
 
   const iter = (dirHandle as unknown as {
     values: () => AsyncIterable<FileSystemHandle>;
@@ -214,21 +267,26 @@ async function readBrowserDirectoryRecursive(
       if (sub.mukproj && !mukproj) mukproj = sub.mukproj;
     } else if (entry.kind === 'file') {
       const fh = entry as FileSystemFileHandle;
-      if (entry.name.endsWith('.mukproj') && !prefix) {
-        try {
-          const text = await (await fh.getFile()).text();
-          mukproj = JSON.parse(text) as MukProjFile;
-        } catch {
-          // ignore
+      if (entry.name.endsWith('.mukproj')) {
+        if (!prefix) {
+          try {
+            const text = await (await fh.getFile()).text();
+            mukproj = JSON.parse(text) as MukProjFile;
+          } catch {
+            // ignore
+          }
         }
         continue;
       }
-      const ext = entry.name.split('.').pop()?.toLowerCase() ?? '';
-      if (!ALLOWED.has(ext)) continue;
+      const dot = entry.name.lastIndexOf('.');
+      const ext = dot > 0 ? entry.name.slice(dot + 1).toLowerCase() : '';
+      // Allow extensionless files (e.g. `teste`) and supported text extensions
+      if (ext && !ALLOWED.has(ext)) continue;
       try {
         const f = await fh.getFile();
         if (f.size > 2 * 1024 * 1024) continue;
         const content = await f.text();
+        if (content.slice(0, 512).includes('\0')) continue;
         const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
         files.push({
           path: rel,
@@ -342,6 +400,7 @@ export async function createWorkspaceOnDisk(opts: {
     project,
     starterFileName: opts.starterFileName ?? null,
     starterContent: opts.starterContent ?? null,
+    writeManifest: false,
   });
 }
 
@@ -484,6 +543,21 @@ export async function deleteEntryOnDevice(
 }
 
 export async function saveProjectToServer(bundle: ProjectBundle): Promise<boolean> {
+  // For real user folders on disk or browser directory handles, store language/profile prefs
+  // inside the IDE storage without creating an unwanted .mukproj file inside the user's folder.
+  if (bundle.storageMode === 'disk' || bundle.storageMode === 'browser-handle' || bundle.rootPath) {
+    const key = bundle.rootPath || bundle.project.rootPath;
+    if (key) {
+      saveDirPrefs(key, {
+        programmingLanguage: bundle.project.programmingLanguage,
+        nationalLanguageId: bundle.project.nationalLanguageId,
+        variantId: bundle.project.variantId,
+        entryFile: bundle.project.entryFile,
+        dependencies: bundle.project.dependencies,
+      });
+    }
+    return true;
+  }
   if (isTauriRuntime()) {
     try {
       await invoke('save_project', { bundle });

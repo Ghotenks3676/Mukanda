@@ -1,11 +1,8 @@
 name: Compilar Linux (Tauri 2)
 
+# Temporariamente em execução manual (workflow_dispatch) para não bloquear pushes
+# enquanto o empacotamento Linux é finalizado.
 on:
-  push:
-    branches: [ main ]
-    tags: [ "v*" ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { FilePlus2, FolderPlus, X } from 'lucide-react';
 import type { NationalLanguagePack, ProgrammingLanguageId } from '@mukanda/core';
 import { SelectMenu } from './ui/Controls';
+import { getFileTypeLabel, isMukandaFile } from '../utils/fileTypes';
+import { FileTypeIcon } from './FileTypeIcon';
 
 interface NewProjectDialogProps {
   open: boolean;
@@ -82,7 +84,7 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
         <div className="modal-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FolderPlus size={16} color="var(--accent)" />
-            Novo Projecto (.mukproj)
+            Nova Pasta de Projecto
           </span>
           <button type="button" className="tab-close" onClick={onClose} aria-label="Fechar">
             <X size={16} />
@@ -181,8 +183,9 @@ export const NewFileDialog: React.FC<NewFileDialogProps> = ({
 
   if (!open) return null;
 
-  const normalized = name.trim() ? (name.trim().endsWith('.muk') ? name.trim() : `${name.trim()}.muk`) : '';
+  const normalized = name.trim().replace(/[\\/]+/g, '');
   const alreadyExists = normalized !== '' && existingNames.includes(normalized);
+  const isMuk = normalized ? isMukandaFile(normalized) : false;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,11 +196,11 @@ export const NewFileDialog: React.FC<NewFileDialogProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="modal-panel" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className="modal-panel" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FilePlus2 size={16} color="var(--accent)" />
-            Novo Ficheiro (.muk)
+            Novo Ficheiro
           </span>
           <button type="button" className="tab-close" onClick={onClose} aria-label="Fechar">
             <X size={16} />
@@ -208,19 +211,25 @@ export const NewFileDialog: React.FC<NewFileDialogProps> = ({
           <div className="modal-body">
             <div className="form-field">
               <label className="form-label">Nome do ficheiro</label>
-              <input
-                className="field-input"
-                placeholder="ex: media_alunos.muk"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoFocus
-                required
-              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <FileTypeIcon fileName={normalized || 'ficheiro'} size={16} />
+                <input
+                  className="field-input"
+                  style={{ flex: 1 }}
+                  placeholder="ex: teste, notas.txt, media.muk"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
               {normalized && (
                 <span style={{ fontSize: 11.5, color: alreadyExists ? 'var(--status-err)' : 'var(--text-muted)' }}>
                   {alreadyExists
                     ? `Já existe um ficheiro chamado "${normalized}" neste projecto.`
-                    : `Será criado como ${normalized}`}
+                    : isMuk
+                      ? `Será criado vazio como "${normalized}" (tipo ${getFileTypeLabel(normalized)}, sem adicionar extensão).`
+                      : `Será criado vazio como "${normalized}" (tipo ${getFileTypeLabel(normalized)}).`}
                 </span>
               )}
             </div>

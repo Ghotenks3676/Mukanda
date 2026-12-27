@@ -4099,3 +4099,449 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================
+   Modern Rounded Polish & Spacious Pop-up Windows
+   (Distribution Pass)
+   ============================================ */
+
+/* Softer, cohesive corner radius hierarchy */
+.vsc-titlebar {
+  height: 40px;
+  padding: 0 12px 0 10px;
+  gap: 10px;
+}
+
+.vsc-command-box {
+  height: 27px;
+  border-radius: 10px;
+  padding: 0 14px;
+  max-width: 520px;
+}
+
+.vsc-profile-chip {
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 999px;
+}
+
+.vsc-activitybar {
+  width: 52px;
+  padding: 8px 0;
+  gap: 4px;
+}
+
+.vsc-activity-group {
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.vsc-activity-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+.vsc-activity-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.vsc-activity-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.vsc-activity-btn.active::before {
+  left: -6px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 99px;
+}
+
+.vsc-primary-btn,
+.vsc-secondary-btn {
+  height: 34px;
+  border-radius: 9px;
+  font-weight: 500;
+}
+
+.vsc-no-folder-recent-item {
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.vsc-tree-row {
+  border-radius: 7px;
+  margin: 1px 6px;
+}
+
+.vsc-tree-empty {
+  padding: 18px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.vsc-inline-input {
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+
+.vsc-tabbar {
+  height: 38px;
+  padding: 4px 6px 0;
+  gap: 4px;
+}
+
+.vsc-tabs-scroll {
+  gap: 3px;
+}
+
+.vsc-tab {
+  height: 33px;
+  border-right: none;
+  border-radius: 9px 9px 0 0;
+  padding: 0 9px 0 11px;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.vsc-tab.active::before {
+  left: 10px;
+  right: 10px;
+  height: 2px;
+  border-radius: 99px;
+}
+
+.vsc-tab-close {
+  border-radius: 6px;
+}
+
+.vsc-tabbar-actions {
+  border-left: none;
+  gap: 4px;
+  padding: 0 4px 4px;
+}
+
+.vsc-action-btn,
+.btn,
+.btn-icon {
+  border-radius: 8px;
+}
+
+.field-input,
+.vsc-setting-select,
+.vsc-setting-input,
+.vsc-settings-search {
+  border-radius: 8px;
+}
+
+.sb-card,
+.k-select-menu,
+.target-popover,
+.menu-dropdown,
+.context-menu {
+  border-radius: 12px;
+}
+
+.modal-panel {
+  border-radius: 18px;
+}
+
+.toast-banner {
+  border-radius: 12px;
+}
+
+.vsc-statusbar {
+  height: 26px;
+  padding: 0 10px;
+}
+
+.vsc-status-item {
+  height: 20px;
+  border-radius: 6px;
+  padding: 0 7px;
+}
+
+/* Spacious Pop-up Modal Windows (Lexicon, Libraries, Learning, Settings) */
+.ide-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 9, 14, 0.64);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 120;
+  animation: idePopupFade 0.16s ease;
+}
+
+@keyframes idePopupFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ide-popup-window {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.58), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: idePopupLift 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes idePopupLift {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.ide-popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 18px;
+  background: var(--bg-surface-muted);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.ide-popup-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ide-popup-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ide-popup-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.ide-popup-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-popup-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ide-popup-close {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ide-popup-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ide-popup-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Libraries Modal 2-Column Layout */
+.libs-modal-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+@media (max-width: 760px) {
+  .libs-modal-layout {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+}
+
+.libs-modal-list-col {
+  border-right: 1px solid var(--border-hairline);
+  background: var(--bg-surface-muted);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.libs-modal-cards {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.libs-modal-card {
+  width: 100%;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.libs-modal-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.libs-modal-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.libs-modal-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.libs-modal-card-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.libs-modal-card-id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.libs-modal-card-desc {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.libs-modal-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.libs-modal-detail-col {
+  padding: 20px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.libs-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.libs-support-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .libs-support-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.libs-support-pill {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.libs-support-pill.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.libs-fn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.libs-fn-card {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.libs-fn-example {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  color: var(--text-primary);
+  overflow-x: auto;
+}
