@@ -128,7 +128,7 @@ jobs:
         env:
           CI: "true"
         run: |
-          npx tauri android build --apk --ci
+          npx tauri android build --apk --split-per-abi --target aarch64 --target armv7 --ci
           npx tauri android build --aab --ci
 
       - name: Compilar APK instalável (debug-signed) quando sem keystore
@@ -136,7 +136,7 @@ jobs:
         working-directory: apps/ide
         env:
           CI: "true"
-        run: npx tauri android build --apk --debug --ci
+        run: npx tauri android build --apk --debug --split-per-abi --target aarch64 --target armv7 --ci
 
       - name: Publicar APK como artefacto
         uses: actions/upload-artifact@v4

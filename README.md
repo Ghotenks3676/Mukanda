@@ -1,62 +1,121 @@
 <div align="center">
 
-# Kisonéku IDE — Projecto Múkanda
+<img src="apps/ide/src-tauri/icons/128x128.png" alt="Kisonéku IDE" width="84" height="84" />
 
-**Ambiente de desenvolvimento multiplataforma para programar em línguas nacionais angolanas**  
-*(Kimbundu e variantes linguísticas)* com suporte real para **Python**, **C#**, **VisuAlg** e **Portugol Studio**.
+# Kisonéku IDE
 
-[![Build Windows](https://github.com/Ghotenks3676/Mukanda/actions/workflows/build-windows.yml/badge.svg)](https://github.com/Ghotenks3676/Mukanda/actions/workflows/build-windows.yml)
-[![Build Android](https://github.com/Ghotenks3676/Mukanda/actions/workflows/build-android.yml/badge.svg)](https://github.com/Ghotenks3676/Mukanda/actions/workflows/build-android.yml)
-[![Release](https://github.com/Ghotenks3676/Mukanda/actions/workflows/release.yml/badge.svg)](https://github.com/Ghotenks3676/Mukanda/releases)
-![Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white)
-![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
+### Programação em línguas nacionais angolanas · **Projecto Múkanda**
 
-[Descarregar Releases](https://github.com/Ghotenks3676/Mukanda/releases) · [Funcionalidades](#funcionalidades) · [Instalação](#instalação) · [Desenvolvimento](#desenvolvimento-local)
+Escreva, valide, depure e exporte código usando **Kimbundu** (e variantes dialectais) sobre perfis reais de **Python**, **C#**, **VisuAlg** e **Portugol Studio** — no **Windows** e no **Android**.
+
+<br />
+
+[![Última Release](https://img.shields.io/github/v/release/Ghotenks3676/Mukanda?label=Release&color=4c8dff&style=for-the-badge)](https://github.com/Ghotenks3676/Mukanda/releases/latest)
+[![Build Windows](https://img.shields.io/github/actions/workflow/status/Ghotenks3676/Mukanda/build-windows.yml?branch=main&label=Windows&style=for-the-badge&logo=windows)](https://github.com/Ghotenks3676/Mukanda/actions/workflows/build-windows.yml)
+[![Build Android](https://img.shields.io/github/actions/workflow/status/Ghotenks3676/Mukanda/build-android.yml?branch=main&label=Android&style=for-the-badge&logo=android&logoColor=white)](https://github.com/Ghotenks3676/Mukanda/actions/workflows/build-android.yml)
+![Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+
+<br />
+
+[**Descarregar Instaladores**](https://github.com/Ghotenks3676/Mukanda/releases/latest) ·
+[**Funcionalidades**](#-funcionalidades) ·
+[**Exemplo**](#-exemplo-em-kimbundu) ·
+[**Atalhos**](#-atalhos-de-teclado) ·
+[**Desenvolvimento**](#-desenvolvimento-local)
 
 </div>
 
 ---
 
-## Sobre o Projecto
+## Visão Geral
 
-A **Kisonéku IDE** faz parte do **Projecto Múkanda**, uma iniciativa educativa e tecnológica criada para aproximar a programação das línguas nacionais angolanas.
+A **Kisonéku IDE** é o ambiente oficial do **Projecto Múkanda**, criado para tornar a aprendizagem e a prática de programação mais próximas da identidade linguística angolana.
 
-Em vez de apenas traduzir botões da interface, a IDE adapta **gramática, palavras-chave, realce de sintaxe, autocompletar, validação semântica, execução passo a passo e exportação** ao par seleccionado:
+Ao contrário de uma simples tradução visual da interface, o par **Linguagem de Destino + Língua Nacional** controla efectivamente:
 
-- **Linguagem de programação alvo:** `Python` · `C#` · `VisuAlg` · `Portugol Studio`
-- **Língua nacional e variante:** `Kimbundu (Luanda)` · `Kimbundu (Clássica)` · extensível para novas línguas e variantes
+- Palavras-chave aceites e gramática verificada
+- Realce de sintaxe e autocompletar no editor
+- Validação semântica e bloqueio de construções incompatíveis entre linguagens
+- Execução na máquina virtual integrada e depuração passo a passo
+- Exportação fiel para código convencional (`.py`, `.cs`, `.alg`, `.por`)
 
-> A selecção é rigorosa: construções exclusivas de C# são rejeitadas quando Python está activo (e vice-versa), garantindo consistência real entre editor, consola e código exportado.
+---
+
+## Downloads e Instalação
+
+Aceda sempre à [**última Release**](https://github.com/Ghotenks3676/Mukanda/releases/latest) para descarregar os binários compilados pelo GitHub Actions:
+
+| Plataforma | Ficheiro | Notas |
+|---|---|---|
+| **Windows 10/11 (x64)** | `Kisoneku.IDE_*_x64-setup.exe` | **Recomendado** — instalador leve NSIS por utilizador |
+| **Windows 10/11 (x64)** | `Kisoneku.IDE_*_x64_en-US.msi` | Instalador tradicional MSI |
+| **Android (64-bit)** | `app-arm64-v8a-*.apk` | **Recomendado** — maioria dos telemóveis actuais |
+| **Android (32-bit)** | `app-armeabi-v7a-*.apk` | Dispositivos Android mais antigos |
+| **Linux** | `.deb` · `.rpm` · `.AppImage` | *Temporariamente em pausa* (workflow manual em `build-linux.yml`) |
+
+> **Dica (Windows):** Se aparecer um aviso do SmartScreen por a build ainda não possuir certificado EV pago, escolha **Mais informações → Executar assim mesmo**.  
+> **Dica (Android):** Permita **Instalar apps desconhecidas** para o gestor de ficheiros/browser ao abrir o `.apk`.
 
 ---
 
 ## Funcionalidades
 
-| Área | O que inclui |
-|---|---|
-| **Editor moderno (CodeMirror 6)** | Realce de sintaxe, autocompletar contextual, pontos de paragem (*breakpoints*), numeração de linhas, quebra automática, pesquisa/substituição e formatação automática. |
-| **Ficheiros sem fricção** | Abre pastas reais do dispositivo sem poluir com `.mukproj` oculto. Ficheiros novos começam **vazios** e preservam exactamente o nome e a extensão digitada (`teste.txt` fica `teste.txt`; `teste` sem extensão funciona como ficheiro Múkanda sem adicionar `.muk`). |
-| **Ícones por extensão** | Identificação visual imediata para `.muk`, Python (`.py`), C# (`.cs`), VisuAlg (`.alg`), Portugol (`.por`), `.json`, `.md`, `.txt`, `.toml`, `.yaml`, `.csv`, `.sql`, `.html`, `.css`, `.js`, `.ts`, scripts e pastas temáticas. |
-| **Janelas pop-up amplas** | **Línguas & Vocabulário**, **Bibliotecas**, **Centro de Aprendizagem** e **Configurações** abrem em janelas modais espaçosas por cima do editor, sem apertar o código. |
-| **Motor de execução & Depurador** | Máquina virtual Múkanda com consola interactiva (`kutanga` / entrada de dados), execução passo a passo (`F10`), entrar em função (`F11`), inspector de variáveis e pilha de chamadas. |
-| **Exportação / Transpilação** | Converte programas localizados para **Python (`.py`)**, **C# (`.cs`)**, **VisuAlg (`.alg`)** e **Portugol Studio (`.por`)** preservando a lógica. |
-| **Centro de Aprendizagem** | Exemplos executáveis, tutoriais guiados, exercícios práticos com progresso, dicionário de programação e explicações detalhadas de erros. |
-| **Tradutor & Gestor de Léxico** | Validação de colisões de palavras-chave, criação de novas variantes dialectais/línguas nacionais e tradução bidireccional entre sintaxe localizada e convencional. |
-| **Interface multiplataforma** | Temas **Escuro Moderno**, **OLED** e **Claro**, bordas arredondadas, layout adaptativo para **Windows** e **Android** (com barra de símbolos e palavras-chave táteis). |
+<table>
+  <tr>
+    <td width="50%">
+      <strong>Editor compacto e fluido</strong><br />
+      CodeMirror 6 com realce, autocompletar contextual, pesquisa/substituição, quebra de linha, numeração, pontos de paragem e formatação automática — com transições suaves e relaxantes.
+    </td>
+    <td width="50%">
+      <strong>Pastas reais sem poluição</strong><br />
+      Abre directamente pastas do dispositivo (incluindo Android/Web via selector de pasta real). Não cria nem mostra <code>.mukproj</code> dentro das suas pastas.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <strong>Extensão e conteúdo respeitados</strong><br />
+      Ficheiros novos nascem <strong>vazios</strong> e preservam exactamente o nome digitado: <code>teste.txt</code> vira <code>teste.txt</code>; <code>teste</code> (sem extensão) actua como código Múkanda sem forçar <code>.muk</code>.
+    </td>
+    <td>
+      <strong>Ícones por tipo de ficheiro</strong><br />
+      Distintivos visuais para <code>.muk</code>, <code>.py</code>, <code>.cs</code>, <code>.alg</code>, <code>.por</code>, <code>.js</code>/<code>.ts</code>, <code>.json</code>, <code>.md</code>, <code>.txt</code>, <code>.toml</code>, <code>.yml</code>, <code>.sql</code>, <code>.csv</code>, scripts e pastas temáticas.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <strong>Janelas pop-up amplas</strong><br />
+      <strong>Línguas & Vocabulário</strong>, <strong>Bibliotecas</strong>, <strong>Centro de Aprendizagem</strong> e <strong>Configurações</strong> abrem em janelas espaçosas no Desktop e em <em>bottom-sheets</em> suaves no Android.
+    </td>
+    <td>
+      <strong>Execução & Depurador integrado</strong><br />
+      Consola I/O interactiva, execução passo a passo (<code>F10</code>), entrar em função (<code>F11</code>), inspector de variáveis em memória, pilha de chamadas e histórico de alterações.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <strong>Educação & Tradução</strong><br />
+      Exemplos executáveis, tutoriais guiados, exercícios práticos, dicionário técnico, guia de erros e tradução bidireccional entre sintaxe localizada e convencional.
+    </td>
+    <td>
+      <strong>Temas & Responsividade</strong><br />
+      Temas <strong>Escuro Moderno</strong>, <strong>OLED</strong> e <strong>Claro</strong>, layout compacto no Desktop e experiência tátil completa no Android com barra de símbolos e palavras-chave.
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Linguagens Suportadas
 
-| Destino | Extensão exportada | Estilo / Paradigma | Estado |
+| Destino | Exportação | Características principais | Estado |
 |---|---|---|---|
 | **Python** | `.py` | Tipagem dinâmica, indentação e `:` | Completo |
-| **C#** | `.cs` | Estrutura .NET, tipagem explícita e `;` | Completo |
+| **C#** | `.cs` | Estrutura `.NET`, tipagem explícita e `;` | Completo |
 | **VisuAlg** | `.alg` | Pseudocódigo didáctico (`kuyantika` / `kuzuba`) | Completo |
 | **Portugol Studio** | `.por` | Blocos com `{ }`, tipos explícitos e módulos | Completo |
 
-### Exemplo em Kimbundu (destino Python)
+### Exemplo em Kimbundu
 
 ```mukanda
 mukanda "Saudacao"
@@ -65,24 +124,7 @@ nome = "Luanda"
 kusoneka("Mwakala ni kiambote, " + nome + "!")
 ```
 
-O mesmo programa pode ser validado, executado directamente na consola integrada e exportado para `.py`, `.cs`, `.alg` ou `.por`.
-
----
-
-## Instalação
-
-Aceda à página de [**Releases**](https://github.com/Ghotenks3676/Mukanda/releases) para descarregar os instaladores compilados automaticamente pelo GitHub Actions:
-
-### Windows (10 / 11 · x64)
-- **Instalador recomendado:** `Kisonéku IDE_1.0.0_x64-setup.exe` (NSIS — instalação por utilizador, sem necessidade de privilégios de administrador)
-- **Pacote empresarial:** `Kisonéku IDE_1.0.0_x64_en-US.msi` (MSI)
-
-### Android (APK)
-- Descarregue o ficheiro `.apk` da última release (ou do artefacto `kisoneku-android-apk` no separador **Actions**).
-- No telemóvel, permita a instalação de apps da sua fonte e abra o ficheiro `.apk`.
-
-### Linux
-> Os pacotes nativos Linux (`.deb`, `.rpm`, `.AppImage`) estão **temporariamente em pausa** enquanto o pipeline de empacotamento é finalizado. O workflow permanece disponível em `.github/workflows/build-linux.yml` para execução manual.
+Execute directamente na consola integrada (`F5`) ou exporte em um clique para **Python**, **C#**, **VisuAlg** ou **Portugol Studio**.
 
 ---
 
@@ -94,99 +136,90 @@ Aceda à página de [**Releases**](https://github.com/Ghotenks3676/Mukanda/relea
 | `F10` | Passo seguinte (Depuração) |
 | `F11` | Entrar na função |
 | `Ctrl+S` | Guardar ficheiro actual |
-| `Ctrl+N` | Novo ficheiro |
+| `Ctrl+N` | Novo ficheiro (vazio, sem forçar extensão) |
 | `Ctrl+O` | Abrir ficheiro |
 | `Ctrl+P` / `Ctrl+K` | Pesquisa rápida de ficheiros |
 | `Ctrl+Shift+P` | Paleta de comandos |
-| `Ctrl+B` | Mostrar / ocultar barra lateral |
-| `Ctrl+J` | Mostrar / ocultar consola e painel inferior |
-| `Ctrl+,` | Abrir janela de Configurações |
+| `Ctrl+B` | Alternar barra lateral |
+| `Ctrl+J` | Alternar consola e painel inferior |
+| `Ctrl+,` | Abrir Configurações |
 | `Shift+Alt+F` | Formatar código |
+| `Esc` | Fechar janela pop-up / diálogo |
 
 ---
 
-## Arquitectura do Repositório
+## Arquitectura
 
 ```text
 kisoneku-ide/
 ├── .github/workflows/
-│   ├── build-windows.yml      # CI Windows (.exe NSIS + .msi)
-│   ├── build-android.yml      # CI Android (.apk / .aab)
-│   ├── build-linux.yml        # CI Linux (temporariamente manual)
-│   └── release.yml            # Criação automática de Release com assets em tags v*
+│   ├── build-windows.yml      # Compilação contínua Windows (.exe NSIS + .msi)
+│   ├── build-android.yml      # Compilação contínua Android (APK por ABI / AAB)
+│   ├── build-linux.yml        # Compilação Linux (temporariamente manual)
+│   └── release.yml            # Publicação automática de GitHub Release em tags v*
 ├── apps/
-│   ├── ide/                   # Interface React 19 + Vite + CodeMirror 6
-│   │   ├── src/components/    # Explorador, editor, modais, aprendizagem, tradução, definições
-│   │   ├── src/utils/         # Detecção de tipos de ficheiro e extensões
-│   │   └── src-tauri/         # Camada nativa Tauri 2 (Rust) para Windows / Android / Linux
-│   └── desktop-server/        # Servidor local opcional para modo navegador (Kisonéku.cmd)
+│   ├── ide/                   # Frontend React 19 + Vite + CodeMirror 6
+│   │   ├── src/components/    # Explorador, editor, pop-ups, aprendizagem, tradução, definições
+│   │   ├── src/utils/         # Identificação de tipos de ficheiro e extensões
+│   │   └── src-tauri/         # Camada nativa Tauri 2 (Rust) para Windows e Android
+│   └── desktop-server/        # Servidor local opcional (Kisonéku.cmd)
 ├── packages/
 │   └── mukanda-core/          # Motor Múkanda: lexer, parser, validator, VM, formatter, transpiler
-└── scripts/                   # Scripts auxiliares (ícones e assinatura Android)
+└── scripts/                   # Ícones e configuração de assinatura Android
 ```
 
 ---
 
 ## Desenvolvimento Local
 
-### Pré-requisitos
-- **Node.js 22+** (necessário para os testes com `--experimental-strip-types`)
-- **npm 10+**
-- *(Opcional para build nativa desktop)* **Rust stable** e dependências do [Tauri 2](https://v2.tauri.app/start/prerequisites/)
-
-### Comandos
+**Pré-requisitos:** Node.js **22+**, npm **10+** *(e Rust stable apenas se for compilar via Tauri 2)*.
 
 ```powershell
-# Instalar dependências
-npm install
-
-# Executar testes unitários do motor @mukanda/core
-npm test
-
-# Compilar core, frontend e servidor local
-npm run build
-
-# Iniciar em modo desenvolvimento (hot reload)
-npm run dev
-
-# Iniciar servidor local de produção (http://127.0.0.1:4310)
-npm start
+npm install      # Instalar dependências do monorepo
+npm test         # Correr os 21 testes do motor @mukanda/core
+npm run build    # Compilar core, frontend e servidor local
+npm run dev      # Iniciar em modo desenvolvimento (hot reload)
+npm start        # Servir build local em http://127.0.0.1:4310
 ```
 
 ---
 
-## Publicar uma Nova Release
+## Como Lançar uma Nova Release
 
-O workflow `.github/workflows/release.yml` compila **Windows** (`.exe` + `.msi`) e **Android** (`.apk` / `.aab`) e publica automaticamente uma **GitHub Release** com todos os instaladores anexados.
-
-Para lançar uma versão:
+Criar e enviar uma tag `v*` dispara automaticamente o workflow **`release.yml`**, que compila os instaladores **Windows** e **Android** e cria uma **GitHub Release** estilizada com todos os assets:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
-Ou execute manualmente em **Actions → Publicar Release (Windows + Android) → Run workflow**.
+Também pode lançar manualmente em **Actions → Publicar Release (Windows + Android) → Run workflow**.
 
-### Secrets opcionais (Settings → Secrets and variables → Actions)
+<details>
+<summary><strong>Secrets opcionais para assinatura de produção</strong></summary>
 
-| Secret | Utilização |
+Configure em **Settings → Secrets and variables → Actions**:
+
+| Secret | Finalidade |
 |---|---|
-| `ANDROID_KEYSTORE_BASE64` | Keystore `.jks` em Base64 para assinar APK/AAB de produção |
+| `ANDROID_KEYSTORE_BASE64` | Keystore `.jks` em Base64 para APK/AAB assinado |
 | `ANDROID_KEY_ALIAS` | Alias da chave Android |
 | `ANDROID_KEYSTORE_PASSWORD` | Palavra-passe da keystore |
 | `ANDROID_KEY_PASSWORD` | Palavra-passe da chave |
 | `TAURI_SIGNING_PRIVATE_KEY` | Chave privada para actualizações assinadas no Windows |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Palavra-passe da chave Tauri |
 
+</details>
+
 ---
 
 ## Contribuir
 
-Contribuições de código, traduções, validação linguística de novas variantes angolanas (Umbundu, Kikongo, Cokwe, etc.) e testes em dispositivos são muito bem-vindas. Abra uma *Issue* ou *Pull Request* neste repositório.
+Toda a ajuda é bem-vinda: código, design, validação linguística do Kimbundu ou adição de novas línguas angolanas (**Umbundu**, **Kikongo**, **Cokwe**, **Oshikwanyama**, etc.).  
+Abra uma [**Issue**](https://github.com/Ghotenks3676/Mukanda/issues) ou envie um **Pull Request**.
 
 ---
 
 <div align="center">
-  Feito com dedicação no âmbito do <strong>Projecto Múkanda</strong> · Angola
+  <strong>Projecto Múkanda</strong> · Feito para promover a programação nas línguas nacionais de Angola
 </div>

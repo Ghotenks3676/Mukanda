@@ -209,6 +209,7 @@ export const App: React.FC = () => {
   const consoleInputRef = useRef<HTMLInputElement | null>(null);
   const targetPopoverRef = useRef<HTMLDivElement | null>(null);
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
+  const folderUploadRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -516,27 +517,32 @@ export const App: React.FC = () => {
 
   const handleOpenFolder = useCallback(async () => {
     try {
-      if (isTauriRuntime()) {
-        const pickedPath = await pickFolderNative('Abrir Pasta de Projecto');
+      if (isTauriRuntime() && hostInfo.platform !== 'android') {
+        const pickedPath = await pickFolderNative('Abrir Pasta');
         if (!pickedPath) return;
         const bundle = await openDirectoryAtPath(pickedPath, true);
         registerOpenedBundle(bundle);
         showToast(`Pasta "${bundle.project.name}" aberta.`);
         return;
       }
-      if (supportsBrowserDirPicker()) {
+      if (supportsBrowserDirPicker() && hostInfo.platform !== 'android') {
         const bundle = await pickDirectoryBrowser();
         if (!bundle) return;
         registerOpenedBundle(bundle);
         showToast(`Pasta "${bundle.project.name}" aberta.`);
         return;
       }
-      fileUploadRef.current?.click();
+      // Fallback (Android WebView, Firefox, Safari): open a real DIRECTORY picker via webkitdirectory
+      if (folderUploadRef.current) {
+        folderUploadRef.current.click();
+        return;
+      }
+      showToast('Use "Criar Nova Pasta" neste dispositivo.');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       showToast(`Não foi possível abrir a pasta: ${String(err)}`);
     }
-  }, [registerOpenedBundle, showToast]);
+  }, [hostInfo.platform, registerOpenedBundle, showToast]);
 
   const handleOpenRecent = useCallback(
     async (entry: RecentWorkspaceEntry) => {
@@ -964,9 +970,128 @@ export const App: React.FC = () => {
     showToast('Código formatado.');
   };
 
+  const handleImportFolderFiles = async (fileList: FileList) => {
+    const rawFiles = Array.from(fileList);
+    if (rawFiles.length === 0) return;
+
+    const IGNORED = new Set(['.git', 'node_modules', 'target', 'dist', '.vite', '.gradle', 'build', '__pycache__']);
+    const firstRel = (rawFiles[0] as File & { webkitRelativePath?: string }).webkitRelativePath || rawFiles[0].name;
+    const rootFolderName = firstRel.includes('/') ? firstRel.split('/')[0] : 'Pasta';
+    const now = new Date().toISOString();
+    const collectedFiles: MukCodeFile[] = [];
+    const folderSet = new Set<string>();
+
+    for (const file of rawFiles) {
+      if (collectedFiles.length >= 400) break;
+      const fullRel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+      const parts = fullRel.replace(/\\/g, '/').split('/').filter(Boolean);
+      const relParts = parts.length > 1 && parts[0] === rootFolderName ? parts.slice(1) : parts;
+      if (relParts.length === 0) continue;
+      if (relParts.some((seg) => IGNORED.has(seg))) continue;
+      const leaf = relParts[relParts.length - 1];
+      if (leaf.toLowerCase().endsWith('.mukproj')) continue;
+      if (file.size > 2 * 1024 * 1024) continue;
+      for (let i = 0; i < relParts.length - 1; i++) {
+        folderSet.add(relParts.slice(0, i + 1).join('/'));
+      }
+      try {
+        const text = await file.text();
+        if (text.slice(0, 512).includes('\0')) continue;
+        const relPath = relParts.join('/');
+        collectedFiles.push({
+          path: relPath,
+          name: leaf,
+          content: text,
+          updatedAt: new Date(file.lastModified || Date.now()).toISOString(),
+        });
+      } catch {
+        // skip unreadable file
+      }
+    }
+
+    collectedFiles.sort((a, b) => a.path.localeCompare(b.path));
+    const folders = Array.from(folderSet).sort();
+    const slug = rootFolderName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const entryFile = collectedFiles.find((f) => isMukandaFile(f.name))?.path ?? collectedFiles[0]?.path ?? '';
+    const bundle: ProjectBundle = {
+      project: {
+        format: 'mukproj',
+        version: '1.0',
+        id: `folder-${slug}-${Date.now().toString().slice(-4)}`,
+        name: rootFolderName,
+        description: '',
+        programmingLanguage: activeProgLang,
+        nationalLanguageId: activePack.id,
+        variantId: activeVariant.id,
+        entryFile,
+        folders,
+        dependencies: [],
+        settings: {
+          fontSize: prefs.fontSize,
+          tabSize: prefs.tabSize,
+          autoFormatOnSave: prefs.autoFormatOnSave,
+          showInlineHints: prefs.showInlineHints,
+        },
+        createdAt: now,
+        updatedAt: now,
+      },
+      storageMode: 'local',
+      files: collectedFiles,
+    };
+    registerOpenedBundle(bundle);
+    showToast(`Pasta "${rootFolderName}" aberta (${collectedFiles.length} ficheiro(s)).`);
+  };
+
   const handleImportFiles = (fileList: FileList) => {
-    if (!activeBundle) return;
-    Array.from(fileList).forEach((file) => {
+    const items = Array.from(fileList);
+    if (items.length === 0) return;
+    // Detect directory selection passed through webkitRelativePath
+    if (items.some((f) => Boolean((f as File & { webkitRelativePath?: string }).webkitRelativePath?.includes('/')))) {
+      void handleImportFolderFiles(fileList);
+      return;
+    }
+    if (!activeBundle) {
+      const now = new Date().toISOString();
+      Promise.all(
+        items.map(async (f) => ({
+          path: f.name,
+          name: f.name,
+          content: await f.text(),
+          updatedAt: new Date(f.lastModified || Date.now()).toISOString(),
+        }))
+      ).then((importedFiles) => {
+        if (importedFiles.length === 0) return;
+        const bundle: ProjectBundle = {
+          project: {
+            format: 'mukproj',
+            version: '1.0',
+            id: `proj-files-${Date.now().toString().slice(-5)}`,
+            name: importedFiles.length === 1 ? 'Rascunho' : 'Ficheiros',
+            description: '',
+            programmingLanguage: activeProgLang,
+            nationalLanguageId: activePack.id,
+            variantId: activeVariant.id,
+            entryFile: importedFiles[0].path,
+            folders: [],
+            dependencies: [],
+            settings: {
+              fontSize: prefs.fontSize,
+              tabSize: prefs.tabSize,
+              autoFormatOnSave: prefs.autoFormatOnSave,
+              showInlineHints: prefs.showInlineHints,
+            },
+            createdAt: now,
+            updatedAt: now,
+          },
+          storageMode: 'local',
+          files: importedFiles,
+        };
+        registerOpenedBundle(bundle);
+        showToast(`${importedFiles.length} ficheiro(s) aberto(s).`);
+      }).catch(() => showToast('Não foi possível ler o ficheiro.'));
+      return;
+    }
+    items.forEach((file) => {
       const reader = new FileReader();
       reader.onload = () => {
         const text = String(reader.result ?? '');
@@ -1971,18 +2096,38 @@ export const App: React.FC = () => {
   );
 
   const hiddenFileInput = (
-    <input
-      ref={fileUploadRef}
-      type="file"
-      multiple
-      style={{ display: 'none' }}
-      onChange={(e) => {
-        if (e.target.files && e.target.files.length > 0) {
-          handleImportFiles(e.target.files);
-          e.target.value = '';
-        }
-      }}
-    />
+    <>
+      <input
+        ref={fileUploadRef}
+        type="file"
+        multiple
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleImportFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
+      <input
+        ref={(el) => {
+          folderUploadRef.current = el;
+          if (el) {
+            el.setAttribute('webkitdirectory', '');
+            el.setAttribute('directory', '');
+          }
+        }}
+        type="file"
+        multiple
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void handleImportFolderFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
+    </>
   );
 
   const renderEditor = () => {

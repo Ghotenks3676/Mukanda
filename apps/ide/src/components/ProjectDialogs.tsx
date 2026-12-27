@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { FilePlus2, FolderPlus, X } from 'lucide-react';
+import { ChevronDown, FilePlus2, FolderPlus, SlidersHorizontal, X } from 'lucide-react';
 import type { NationalLanguagePack, ProgrammingLanguageId } from '@mukanda/core';
+import { getLanguageProfile } from '@mukanda/core';
 import { SelectMenu } from './ui/Controls';
 import { getFileTypeLabel, isMukandaFile } from '../utils/fileTypes';
 import { FileTypeIcon } from './FileTypeIcon';
@@ -31,16 +32,16 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
   onCreate,
 }) => {
   const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
   const [progLang, setProgLang] = useState<ProgrammingLanguageId>(defaultProgLang);
   const [variantKey, setVariantKey] = useState(`${defaultNationalLangId}::${defaultVariantId}`);
+  const [showProfile, setShowProfile] = useState(false);
 
   useEffect(() => {
     if (open) {
       setName('');
-      setDescription('');
       setProgLang(defaultProgLang);
       setVariantKey(`${defaultNationalLangId}::${defaultVariantId}`);
+      setShowProfile(false);
     }
   }, [open, defaultProgLang, defaultNationalLangId, defaultVariantId]);
 
@@ -63,6 +64,10 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
     }))
   );
 
+  const [currPackId] = variantKey.split('::');
+  const currPack = packs.find((p) => p.id === currPackId) ?? packs[0];
+  const currLangName = getLanguageProfile(progLang).name;
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = name.trim();
@@ -70,7 +75,7 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
     const [nationalLanguageId, variantId] = variantKey.split('::');
     onCreate({
       name: clean,
-      description: description.trim() || `Projecto ${clean} na Kisonéku IDE`,
+      description: '',
       programmingLanguage: progLang,
       nationalLanguageId,
       variantId,
@@ -80,71 +85,85 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="modal-panel" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FolderPlus size={16} color="var(--accent)" />
-            Nova Pasta de Projecto
-          </span>
-          <button type="button" className="tab-close" onClick={onClose} aria-label="Fechar">
-            <X size={16} />
-          </button>
-        </div>
-
-        <form onSubmit={submit}>
-          <div className="modal-body">
-            <div className="form-field">
-              <label className="form-label">Nome do projecto</label>
-              <input
-                className="field-input"
-                placeholder="ex: CalculadoraKimbundu"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoFocus
-                required
-              />
-            </div>
-
-            <div className="form-field">
-              <label className="form-label">Descrição (opcional)</label>
-              <input
-                className="field-input"
-                placeholder="Breve descrição do objectivo do projecto..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-
-            <div className="form-field">
-              <label className="form-label">Linguagem de programação alvo</label>
-              <SelectMenu<ProgrammingLanguageId>
-                value={progLang}
-                onChange={setProgLang}
-                options={[
-                  { value: 'python', label: 'Python', sublabel: 'Tipagem dinâmica' },
-                  { value: 'visualg', label: 'VisuAlg', sublabel: 'Algoritmos didácticos' },
-                  { value: 'portugol', label: 'Portugol Studio', sublabel: 'Blocos estruturados' },
-                  { value: 'csharp', label: 'C#', sublabel: 'Plataforma .NET' },
-                ]}
-              />
-            </div>
-
-            <div className="form-field">
-              <label className="form-label">Língua nacional e variante</label>
-              <SelectMenu
-                value={variantKey}
-                onChange={setVariantKey}
-                options={variantOptions}
-              />
-            </div>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="modal-panel compact-prompt"
+        style={{ maxWidth: 380 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <form onSubmit={submit} className="compact-prompt-form">
+          <div className="compact-prompt-head">
+            <span className="compact-prompt-title">
+              <span className="compact-prompt-icon">
+                <FolderPlus size={15} />
+              </span>
+              Nova Pasta
+            </span>
+            <button type="button" className="tab-close" onClick={onClose} aria-label="Fechar">
+              <X size={15} />
+            </button>
           </div>
 
-          <div className="modal-footer">
-            <button type="button" className="btn" onClick={onClose}>
+          <div className="compact-prompt-body">
+            <input
+              className="field-input compact-prompt-input"
+              placeholder="Nome da pasta (ex: meu-projecto)"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+              required
+            />
+
+            <div className="compact-prompt-meta">
+              <button
+                type="button"
+                className={`compact-profile-toggle ${showProfile ? 'open' : ''}`}
+                onClick={() => setShowProfile((v) => !v)}
+              >
+                <SlidersHorizontal size={11} />
+                <span>
+                  {currLangName} · {currPack?.name ?? 'Kimbundu'}
+                </span>
+                <ChevronDown size={11} className={showProfile ? 'rot-180' : ''} />
+              </button>
+            </div>
+
+            {showProfile && (
+              <div className="compact-profile-drawer">
+                <div className="form-field">
+                  <label className="form-label">Linguagem alvo</label>
+                  <SelectMenu<ProgrammingLanguageId>
+                    compact
+                    value={progLang}
+                    onChange={setProgLang}
+                    options={[
+                      { value: 'python', label: 'Python' },
+                      { value: 'visualg', label: 'VisuAlg' },
+                      { value: 'portugol', label: 'Portugol Studio' },
+                      { value: 'csharp', label: 'C#' },
+                    ]}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label">Língua nacional</label>
+                  <SelectMenu
+                    compact
+                    value={variantKey}
+                    onChange={setVariantKey}
+                    options={variantOptions}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="compact-prompt-foot">
+            <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
               Cancelar
             </button>
-            <button type="submit" className="btn btn-primary" disabled={!name.trim()}>
-              Criar projecto
+            <button type="submit" className="btn btn-sm btn-primary" disabled={!name.trim()}>
+              Criar pasta
             </button>
           </div>
         </form>
@@ -196,51 +215,59 @@ export const NewFileDialog: React.FC<NewFileDialogProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="modal-panel" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FilePlus2 size={16} color="var(--accent)" />
-            Novo Ficheiro
-          </span>
-          <button type="button" className="tab-close" onClick={onClose} aria-label="Fechar">
-            <X size={16} />
-          </button>
-        </div>
-
-        <form onSubmit={submit}>
-          <div className="modal-body">
-            <div className="form-field">
-              <label className="form-label">Nome do ficheiro</label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <FileTypeIcon fileName={normalized || 'ficheiro'} size={16} />
-                <input
-                  className="field-input"
-                  style={{ flex: 1 }}
-                  placeholder="ex: teste, notas.txt, media.muk"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  autoFocus
-                  required
-                />
-              </div>
-              {normalized && (
-                <span style={{ fontSize: 11.5, color: alreadyExists ? 'var(--status-err)' : 'var(--text-muted)' }}>
-                  {alreadyExists
-                    ? `Já existe um ficheiro chamado "${normalized}" neste projecto.`
-                    : isMuk
-                      ? `Será criado vazio como "${normalized}" (tipo ${getFileTypeLabel(normalized)}, sem adicionar extensão).`
-                      : `Será criado vazio como "${normalized}" (tipo ${getFileTypeLabel(normalized)}).`}
-                </span>
-              )}
-            </div>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="modal-panel compact-prompt"
+        style={{ maxWidth: 370 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <form onSubmit={submit} className="compact-prompt-form">
+          <div className="compact-prompt-head">
+            <span className="compact-prompt-title">
+              <span className="compact-prompt-icon">
+                <FilePlus2 size={15} />
+              </span>
+              Novo Ficheiro
+            </span>
+            <button type="button" className="tab-close" onClick={onClose} aria-label="Fechar">
+              <X size={15} />
+            </button>
           </div>
 
-          <div className="modal-footer">
-            <button type="button" className="btn" onClick={onClose}>
+          <div className="compact-prompt-body">
+            <div className="compact-input-row">
+              <FileTypeIcon fileName={normalized || 'ficheiro'} size={15} />
+              <input
+                className="field-input compact-prompt-input"
+                style={{ flex: 1 }}
+                placeholder="ex: teste, notas.txt, app.muk"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+            {normalized && (
+              <span
+                className="compact-prompt-hint"
+                style={{ color: alreadyExists ? 'var(--status-err)' : 'var(--text-muted)' }}
+              >
+                {alreadyExists
+                  ? `Já existe "${normalized}" nesta pasta.`
+                  : isMuk
+                    ? `${normalized} · ${getFileTypeLabel(normalized)} (criado vazio)`
+                    : `${normalized} · ${getFileTypeLabel(normalized)}`}
+              </span>
+            )}
+          </div>
+
+          <div className="compact-prompt-foot">
+            <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
               Cancelar
             </button>
-            <button type="submit" className="btn btn-primary" disabled={!normalized || alreadyExists}>
-              Criar ficheiro
+            <button type="submit" className="btn btn-sm btn-primary" disabled={!normalized || alreadyExists}>
+              Criar
             </button>
           </div>
         </form>
