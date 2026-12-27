@@ -58,6 +58,7 @@ interface LexiconProps {
   onSelectPackVariant: (packId: string, variantId: string) => void;
   onUpdatePacks: (nextPacks: NationalLanguagePack[]) => void;
   onInsertSnippet: (snippet: string) => void;
+  onOpenFullTab?: () => void;
 }
 
 export const SidebarLexicon: React.FC<LexiconProps> = ({
@@ -68,6 +69,7 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
   onSelectPackVariant,
   onUpdatePacks,
   onInsertSnippet,
+  onOpenFullTab,
 }) => {
   const [filterText, setFilterText] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ValidationStatus>('all');
@@ -199,7 +201,20 @@ export const SidebarLexicon: React.FC<LexiconProps> = ({
     <>
       <div className="sidebar-header">
         <span>Línguas & Vocabulários</span>
-        <Languages size={14} color="var(--accent)" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {onOpenFullTab && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
+              onClick={onOpenFullTab}
+              title="Abrir Tradutor & Vocabulário em separador amplo"
+            >
+              Expandir
+            </button>
+          )}
+          <Languages size={14} color="var(--accent)" />
+        </div>
       </div>
 
       <div className="sidebar-content">

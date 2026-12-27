@@ -20,7 +20,7 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Configurar Rust (stable)
@@ -34,10 +34,11 @@ jobs:
       - name: Instalar dependências
         run: npm install
 
-      - name: Executar testes e validar compilação base
-        run: |
-          npm test
-          npm run build
+      - name: Executar testes
+        run: npm test
+
+      - name: Validar compilação frontend e servidor
+        run: npm run build
 
       - name: Compilar instaladores Windows (.exe NSIS e .msi) com Tauri 2
         working-directory: apps/ide
@@ -52,6 +53,7 @@ jobs:
             Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
           }
           npx tauri build --bundles msi,nsis --ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publicar instalador Windows (.exe) como artefacto
         uses: actions/upload-artifact@v4

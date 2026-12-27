@@ -60,6 +60,7 @@ import type {
 import { ContextMenu, type ContextMenuItem } from './components/ContextMenu';
 import { EmptyEditorState } from './components/EmptyEditorState';
 import { ExportModal } from './components/ExportModal';
+import { LearnEditorTab } from './components/LearnEditorTab';
 import { MenuBar, type MenuDefinition } from './components/MenuBar';
 import { MukandaCodeEditor, type MukandaEditorHandle } from './components/MukandaCodeEditor';
 import { NewFileDialog, NewProjectDialog } from './components/ProjectDialogs';
@@ -73,6 +74,7 @@ import {
   translateExecutionStatus,
 } from './components/SidebarSearchAndDebug';
 import { SidebarSettings } from './components/SidebarSettings';
+import { TranslateEditorTab } from './components/TranslateEditorTab';
 import { WelcomeTab } from './components/WelcomeTab';
 import { SelectMenu } from './components/ui/Controls';
 import {
@@ -121,6 +123,11 @@ import type {
 
 const WELCOME_TAB = '__welcome__';
 const SETTINGS_TAB = '__settings__';
+const LEARN_TAB = '__learn__';
+const TRANSLATE_TAB = '__translate__';
+
+const isSpecialTabId = (p: string) =>
+  p === WELCOME_TAB || p === SETTINGS_TAB || p === LEARN_TAB || p === TRANSLATE_TAB;
 
 const INITIAL_SNAPSHOT: ExecutionSnapshot = {
   status: 'idle',
@@ -262,7 +269,7 @@ export const App: React.FC = () => {
 
   const activeCodeFile = useMemo(
     () =>
-      activeFilePath && activeFilePath !== WELCOME_TAB && activeFilePath !== SETTINGS_TAB
+      activeFilePath && !isSpecialTabId(activeFilePath)
         ? activeBundle?.files.find((f) => f.path === activeFilePath) ?? null
         : null,
     [activeBundle, activeFilePath]
@@ -434,6 +441,22 @@ export const App: React.FC = () => {
     setOpenTabs((prev) => (prev.includes(SETTINGS_TAB) ? prev : [...prev, SETTINGS_TAB]));
     setActiveFilePath(SETTINGS_TAB);
     if (isAndroidLayout) setAndroidPane('extra');
+  }, [isAndroidLayout]);
+
+  const openLearnTab = useCallback(
+    (subTab?: LearnTab) => {
+      if (subTab) setLearnSubTab(subTab);
+      setOpenTabs((prev) => (prev.includes(LEARN_TAB) ? prev : [...prev, LEARN_TAB]));
+      setActiveFilePath(LEARN_TAB);
+      if (isAndroidLayout) setAndroidPane('editor');
+    },
+    [isAndroidLayout]
+  );
+
+  const openTranslateTab = useCallback(() => {
+    setOpenTabs((prev) => (prev.includes(TRANSLATE_TAB) ? prev : [...prev, TRANSLATE_TAB]));
+    setActiveFilePath(TRANSLATE_TAB);
+    if (isAndroidLayout) setAndroidPane('editor');
   }, [isAndroidLayout]);
 
   const openWelcomeTab = useCallback(() => {
@@ -1700,6 +1723,7 @@ export const App: React.FC = () => {
               if (isAndroidLayout) setAndroidPane('editor');
               editorRef.current?.insertAtCursor(snippet + '\n');
             }}
+            onOpenFullTab={openTranslateTab}
           />
         );
       case 'libraries':
@@ -1756,6 +1780,7 @@ export const App: React.FC = () => {
               saveProgress(reset);
               showToast('Progresso de aprendizagem reposto.');
             }}
+            onOpenFullTab={() => openLearnTab()}
           />
         );
       case 'settings':
@@ -2196,12 +2221,101 @@ export const App: React.FC = () => {
           onCreateFolder={() => setNewProjDialogOpen(true)}
           onOpenRecent={(entry) => void handleOpenRecent(entry)}
           onRemoveRecent={(id) => setRecents(removeRecentWorkspace(id))}
-          onOpenLearn={() => {
-            setLearnSubTab('examples');
-            openSidebarPanel('learn');
-          }}
-          onOpenLexicon={() => openSidebarPanel('lexicon')}
+          onOpenLearn={() => openLearnTab('examples')}
+          onOpenLexicon={openTranslateTab}
           onOpenSettings={openSettingsTab}
+        />
+      );
+    }
+    if (activeFilePath === LEARN_TAB) {
+      return (
+        <LearnEditorTab
+          activeSubTab={learnSubTab}
+          focusedErrorCode={focusedErrorCode}
+          currentEditorCode={activeBundle?.files.find((f) => f.path === activeBundle.project.entryFile)?.content ?? ''}
+          pack={activePack}
+          variant={activeVariant}
+          programmingLanguage={activeProgLang}
+          progress={progress}
+          onChangeSubTab={setLearnSubTab}
+          onOpenExampleInEditor={handleOpenExample}
+          onLoadStarterInEditor={handleLoadStarter}
+          onMarkTutorialDone={(id) => {
+            setProgress((prev) => {
+              const next = {
+                ...prev,
+                completedTutorials: prev.completedTutorials.includes(id)
+                  ? prev.completedTutorials
+                  : [...prev.completedTutorials, id],
+                lastActivityAt: new Date().toISOString(),
+              };
+              saveProgress(next);
+              return next;
+            });
+          }}
+          onMarkExerciseDone={(id) => {
+            setProgress((prev) => {
+              const next = {
+                ...prev,
+                completedExercises: prev.completedExercises.includes(id)
+                  ? prev.completedExercises
+                  : [...prev.completedExercises, id],
+                lastActivityAt: new Date().toISOString(),
+              };
+              saveProgress(next);
+              return next;
+            });
+          }}
+          onResetProgress={() => {
+            const reset = { ...DEFAULT_PROGRESS, lastActivityAt: new Date().toISOString() };
+            setProgress(reset);
+            saveProgress(reset);
+            showToast('Progresso de aprendizagem reposto.');
+          }}
+        />
+      );
+    }
+    if (activeFilePath === TRANSLATE_TAB) {
+      const targetCodeFile =
+        activeBundle?.files.find((f) => f.path === activeBundle.project.entryFile) ?? activeBundle?.files[0] ?? null;
+      return (
+        <TranslateEditorTab
+          packs={packs}
+          activePack={activePack}
+          activeVariant={activeVariant}
+          activeProgrammingLanguage={activeProgLang}
+          activeFileContent={targetCodeFile?.content ?? null}
+          activeFileName={targetCodeFile?.name ?? null}
+          onSelectPackVariant={handleSelectPackVariant}
+          onChangeProgrammingLanguage={handleProgrammingLanguageChange}
+          onUpdatePacks={(next) => {
+            setPacks(next);
+            saveLexicons(next);
+          }}
+          onApplyCodeToEditor={(nextCode) => {
+            if (!activeBundle || !targetCodeFile) {
+              ensureScratchWorkspace(activeProgLang, 'traduzido.muk', nextCode);
+              showToast('Código traduzido aberto em rascunho.');
+              return;
+            }
+            const now = new Date().toISOString();
+            updateProjectBundle({
+              ...activeBundle,
+              files: activeBundle.files.map((f) =>
+                f.path === targetCodeFile.path ? { ...f, content: nextCode, updatedAt: now } : f
+              ),
+            });
+            handleSelectFile(targetCodeFile.path);
+            showToast(`Código traduzido aplicado em "${targetCodeFile.name}".`);
+          }}
+          onInsertSnippet={(snippet) => {
+            if (!activeBundle || !targetCodeFile) {
+              ensureScratchWorkspace(activeProgLang, 'rascunho.muk', snippet + '\n');
+              return;
+            }
+            handleSelectFile(targetCodeFile.path);
+            setTimeout(() => editorRef.current?.insertAtCursor(snippet + '\n'), 40);
+          }}
         />
       );
     }
@@ -2234,13 +2348,21 @@ export const App: React.FC = () => {
     <div style={{ display: 'flex', alignItems: 'flex-end', flex: 1, minWidth: 0 }}>
       <div className="browser-tabs">
         {openTabs.map((tabPath) => {
-          const isSpecial = tabPath === WELCOME_TAB || tabPath === SETTINGS_TAB;
+          const isSpecial = isSpecialTabId(tabPath);
           const fileObj = isSpecial ? null : activeBundle?.files.find((f) => f.path === tabPath);
           if (!isSpecial && !fileObj) return null;
           const isActive = tabPath === activeFilePath;
           const isDirty = !isSpecial && dirtyFiles.has(tabPath);
           const tabTitle =
-            tabPath === WELCOME_TAB ? 'Bem-vindo' : tabPath === SETTINGS_TAB ? 'Definições' : fileObj!.name;
+            tabPath === WELCOME_TAB
+              ? 'Bem-vindo'
+              : tabPath === SETTINGS_TAB
+                ? 'Definições'
+                : tabPath === LEARN_TAB
+                  ? 'Aprendizagem'
+                  : tabPath === TRANSLATE_TAB
+                    ? 'Tradução'
+                    : fileObj!.name;
           return (
             <div
               key={tabPath}
@@ -2249,6 +2371,10 @@ export const App: React.FC = () => {
             >
               {tabPath === SETTINGS_TAB ? (
                 <Settings size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+              ) : tabPath === LEARN_TAB ? (
+                <GraduationCap size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+              ) : tabPath === TRANSLATE_TAB ? (
+                <Languages size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
               ) : (
                 <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
               )}
@@ -2624,6 +2750,8 @@ export const App: React.FC = () => {
         ]
       : []),
     { id: 'cmd-settings', label: 'Preferências: Abrir Definições', shortcut: 'Ctrl+,', action: openSettingsTab },
+    { id: 'cmd-learn', label: 'Aprender: Abrir Centro de Aprendizagem', action: () => openLearnTab() },
+    { id: 'cmd-translate', label: 'Tradução: Abrir Vocabulários & Tradutor', action: openTranslateTab },
     { id: 'cmd-welcome', label: 'Ajuda: Boas-vindas', action: openWelcomeTab },
     {
       id: 'cmd-theme',
@@ -2825,22 +2953,37 @@ export const App: React.FC = () => {
             <div className="vsc-tabbar">
               <div className="vsc-tabs-scroll">
                 {openTabs.map((tabPath) => {
-                  const isWelcome = tabPath === WELCOME_TAB;
+                  const isSpecial = isSpecialTabId(tabPath);
                   const isSettings = tabPath === SETTINGS_TAB;
-                  const fileObj = isWelcome || isSettings ? null : activeBundle?.files.find((f) => f.path === tabPath);
-                  if (!isWelcome && !isSettings && !fileObj) return null;
+                  const isLearn = tabPath === LEARN_TAB;
+                  const isTranslate = tabPath === TRANSLATE_TAB;
+                  const fileObj = isSpecial ? null : activeBundle?.files.find((f) => f.path === tabPath);
+                  if (!isSpecial && !fileObj) return null;
                   const isActive = tabPath === activeFilePath;
-                  const isDirty = !isWelcome && !isSettings && dirtyFiles.has(tabPath);
-                  const title = isWelcome ? 'Bem-vindo' : isSettings ? 'Definições' : fileObj!.name;
+                  const isDirty = !isSpecial && dirtyFiles.has(tabPath);
+                  const title =
+                    tabPath === WELCOME_TAB
+                      ? 'Bem-vindo'
+                      : isSettings
+                        ? 'Definições'
+                        : isLearn
+                          ? 'Aprendizagem'
+                          : isTranslate
+                            ? 'Tradução'
+                            : fileObj!.name;
                   return (
                     <div
                       key={tabPath}
                       className={`vsc-tab ${isActive ? 'active' : ''}`}
                       onClick={() => setActiveFilePath(tabPath)}
-                      title={isWelcome ? 'Bem-vindo' : isSettings ? 'Definições' : fileObj!.path}
+                      title={isSpecial ? title : fileObj!.path}
                     >
                       {isSettings ? (
                         <Settings size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
+                      ) : isLearn ? (
+                        <GraduationCap size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
+                      ) : isTranslate ? (
+                        <Languages size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
                       ) : (
                         <Code2 size={13} color={isActive ? 'var(--accent)' : 'var(--text-muted)'} />
                       )}
@@ -2908,6 +3051,27 @@ export const App: React.FC = () => {
                   </button>
                 </div>
               )}
+            </div>
+          )}
+
+          {activeFile && activeBundle && (
+            <div className="vsc-breadcrumbs">
+              <div className="vsc-breadcrumb-trail">
+                <span>{activeBundle.project.name}</span>
+                {activeFile.path.split('/').map((part, idx, arr) => (
+                  <React.Fragment key={`${part}-${idx}`}>
+                    <span style={{ opacity: 0.55 }}>&rsaquo;</span>
+                    <span style={idx === arr.length - 1 ? { color: 'var(--text-primary)' } : undefined}>
+                      {part}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </div>
+              <div className="vsc-breadcrumb-trail" style={{ flexShrink: 0 }}>
+                <span>{langProfile.name}</span>
+                <span style={{ opacity: 0.55 }}>·</span>
+                <span>{activePack.name} ({activeVariant.region})</span>
+              </div>
             </div>
           )}
 

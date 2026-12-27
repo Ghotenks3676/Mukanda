@@ -5,7 +5,7 @@
   "identifier": "ao.mukanda.kisoneku",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm --prefix ../.. --workspace=packages/mukanda-core run build && npm run build",
+    "beforeBuildCommand": "npm --prefix ../../packages/mukanda-core run build && npm run build",
     "devUrl": "http://localhost:5173",
     "frontendDist": "../dist"
   },

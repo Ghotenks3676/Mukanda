@@ -37,7 +37,7 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Configurar Rust (stable)
@@ -51,10 +51,11 @@ jobs:
       - name: Instalar dependências Node
         run: npm install
 
-      - name: Executar testes e validar compilação base
-        run: |
-          npm test
-          npm run build
+      - name: Executar testes
+        run: npm test
+
+      - name: Validar compilação frontend e servidor
+        run: npm run build
 
       - name: Compilar pacotes Linux (.deb, .rpm, .AppImage) com Tauri 2
         working-directory: apps/ide
