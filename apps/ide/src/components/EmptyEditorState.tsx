@@ -1,21 +1,55 @@
 import React from 'react';
-import { Code2 } from 'lucide-react';
+import { Code2, FilePlus2, FolderOpen, FolderPlus, GraduationCap } from 'lucide-react';
 
 interface Props {
+  isMobile?: boolean;
   onShowCommands: () => void;
   onOpenRecent: () => void;
   onOpenFile: () => void;
   onOpenFolder: () => void;
   onNewFile: () => void;
+  onOpenLearn?: () => void;
 }
 
 export const EmptyEditorState: React.FC<Props> = ({
+  isMobile = false,
   onShowCommands,
   onOpenRecent,
   onOpenFile,
   onOpenFolder,
   onNewFile,
+  onOpenLearn,
 }) => {
+  if (isMobile) {
+    return (
+      <div className="vsc-empty-editor mobile-empty">
+        <div className="mobile-empty-mark" aria-hidden="true">
+          <Code2 size={36} strokeWidth={1.6} />
+        </div>
+        <div className="mobile-empty-title">Pronto para programar</div>
+        <p className="mobile-empty-desc">
+          Abra uma pasta do telemóvel, crie um novo ficheiro ou explore os exemplos guiados.
+        </p>
+        <div className="mobile-empty-actions">
+          <button type="button" className="vsc-primary-btn" onClick={onOpenFolder}>
+            <FolderOpen size={15} /> Abrir Pasta
+          </button>
+          <button type="button" className="vsc-secondary-btn" onClick={onNewFile}>
+            <FolderPlus size={15} /> Nova Pasta / Ficheiro
+          </button>
+          <button type="button" className="vsc-secondary-btn" onClick={onOpenFile}>
+            <FilePlus2 size={15} /> Abrir Ficheiro
+          </button>
+          {onOpenLearn && (
+            <button type="button" className="vsc-secondary-btn" onClick={onOpenLearn}>
+              <GraduationCap size={15} /> Centro de Aprendizagem
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const rows: { label: string; keys: string[]; onClick: () => void }[] = [
     { label: 'Mostrar Todos os Comandos', keys: ['Ctrl', 'Shift', 'P'], onClick: onShowCommands },
     { label: 'Ir para Ficheiro / Recente', keys: ['Ctrl', 'P'], onClick: onOpenRecent },
@@ -27,7 +61,7 @@ export const EmptyEditorState: React.FC<Props> = ({
   return (
     <div className="vsc-empty-editor">
       <div className="vsc-empty-watermark" aria-hidden="true">
-        <Code2 size={140} strokeWidth={1.1} />
+        <Code2 size={124} strokeWidth={1.1} />
       </div>
 
       <div className="vsc-empty-shortcuts">

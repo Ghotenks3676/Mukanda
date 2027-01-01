@@ -35,6 +35,7 @@ export const ExportModal: React.FC<Props> = ({
 }) => {
   const [target, setTarget] = useState<ProgrammingLanguageId>(defaultTarget);
   const [copied, setCopied] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [dotnetCheck, setDotnetCheck] = useState<{
     loading: boolean;
     message: string | null;
@@ -48,6 +49,7 @@ export const ExportModal: React.FC<Props> = ({
   useEffect(() => {
     if (open) {
       setTarget(defaultTarget);
+      setSaveNotice(null);
       setDotnetCheck({ loading: false, message: null, ok: null });
     }
   }, [open, defaultTarget]);
@@ -88,13 +90,16 @@ export const ExportModal: React.FC<Props> = ({
         exportPreview.result.code
       );
       if (saved.ok && saved.savedPath) {
-        setDotnetCheck({
-          loading: false,
+        setSaveNotice({
           ok: true,
           message: `Ficheiro guardado em disco: ${saved.savedPath}`,
         });
         return;
       }
+      setSaveNotice({
+        ok: false,
+        message: 'Não foi possível guardar no disco. A iniciar transferência pelo navegador...',
+      });
     }
     downloadTextFile(exportPreview.result.suggestedFileName, exportPreview.result.code);
   };
@@ -169,6 +174,12 @@ export const ExportModal: React.FC<Props> = ({
           <pre className="code-preview" style={{ maxHeight: 340 }}>
             {exportPreview.result.code}
           </pre>
+
+          {saveNotice && (
+            <div className={`notice-banner ${saveNotice.ok ? 'ok' : 'warn'}`}>
+              {saveNotice.message}
+            </div>
+          )}
 
           {dotnetCheck.message && (
             <div className={`notice-banner ${dotnetCheck.ok === true ? 'ok' : dotnetCheck.ok === false ? 'err' : ''}`}>

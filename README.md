@@ -50,8 +50,8 @@ Aceda sempre à [**última Release**](https://github.com/Ghotenks3676/Mukanda/re
 |---|---|---|
 | **Windows 10/11 (x64)** | `Kisoneku.IDE_*_x64-setup.exe` | **Recomendado** — instalador leve NSIS por utilizador |
 | **Windows 10/11 (x64)** | `Kisoneku.IDE_*_x64_en-US.msi` | Instalador tradicional MSI |
-| **Android (64-bit)** | `app-arm64-v8a-*.apk` | **Recomendado** — maioria dos telemóveis actuais |
-| **Android (32-bit)** | `app-armeabi-v7a-*.apk` | Dispositivos Android mais antigos |
+| **Android (64-bit)** | `app-arm64-debug.apk` | **Recomendado** — maioria dos telemóveis actuais (~119 MB) |
+| **Android (32-bit)** | `app-arm-debug.apk` | Dispositivos Android mais antigos (~106 MB) |
 | **Linux** | `.deb` · `.rpm` · `.AppImage` | *Temporariamente em pausa* (workflow manual em `build-linux.yml`) |
 
 > **Dica (Windows):** Se aparecer um aviso do SmartScreen por a build ainda não possuir certificado EV pago, escolha **Mais informações → Executar assim mesmo**.  

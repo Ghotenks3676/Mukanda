@@ -5,6 +5,7 @@ import {
   validateForProfile,
   getTargetLanguageGrammar,
   exportToLanguage,
+  formatMukandaCode,
   generateStarterCode,
   convertSourceToTarget,
   MukandaVM,
@@ -232,4 +233,24 @@ test('Todos os exemplos da Área de Aprendizagem são válidos e executáveis na
     }
     assert.equal(snap.status, 'finished', `Exemplo ${ex.id} falhou na execução: ${snap.error?.message}`);
   }
+});
+
+test('Comparação com número negativo (a < -5) não é confundida com operador <- do VisuAlg', () => {
+  const pyCode = 'x = -10\nmbe x < -5:\n  kusoneka("menor")\n';
+  const pyVal = validateForProfile(pyCode, 'python', 'kimbundu', 'kimbundu-luanda');
+  const assignErrs = pyVal.diagnostics.filter((d) => d.code === 'VISUALG_ASSIGNMENT_IN_OTHER_TARGET');
+  assert.equal(assignErrs.length, 0);
+
+  const vgCode = 'x <- 5\n';
+  const pyBad = validateForProfile(vgCode, 'python', 'kimbundu', 'kimbundu-luanda');
+  assert.ok(pyBad.diagnostics.some((d) => d.code === 'VISUALG_ASSIGNMENT_IN_OTHER_TARGET'));
+});
+
+test('Formatador ignora ":" e "{" dentro de strings e comentários', () => {
+  const code = 'kusoneka("Nota: 20")\n# bloco {\nkusoneka("ok")\n';
+  const formatted = formatMukandaCode(code, kimbunduLuanda, 2);
+  const lines = formatted.trim().split('\n');
+  assert.equal(lines[0], 'kusoneka("Nota: 20")');
+  assert.equal(lines[1], '# bloco {');
+  assert.equal(lines[2], 'kusoneka("ok")');
 });

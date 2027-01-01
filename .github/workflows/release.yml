@@ -266,8 +266,8 @@ jobs:
             |---|---|---|
             | **Windows (x64)** | `Kisoneku.IDE_*_x64-setup.exe` | **Recomendado** — instalador NSIS leve por utilizador (não exige admin) |
             | **Windows (x64)** | `Kisoneku.IDE_*_x64_en-US.msi` | Pacote MSI para instalação tradicional / empresarial |
-            | **Android (64-bit)** | `app-arm64-v8a-*.apk` | **Recomendado** — compatível com quase todos os telemóveis modernos |
-            | **Android (32-bit)** | `app-armeabi-v7a-*.apk` | Apenas para dispositivos Android mais antigos |
+            | **Android (64-bit)** | `app-arm64-debug.apk` | **Recomendado** — compatível com quase todos os telemóveis modernos |
+            | **Android (32-bit)** | `app-arm-debug.apk` | Apenas para dispositivos Android mais antigos |
 
             > **Linux (`.deb`, `.rpm`, `.AppImage`)** encontra-se temporariamente em pausa enquanto o empacotamento é finalizado.
 
@@ -292,7 +292,7 @@ jobs:
             2. Execute o instalador e siga os passos. *(Se o Windows SmartScreen avisar por ser uma build ainda não assinada com certificado EV, clique em **Mais informações → Executar assim mesmo**.)*
 
             ### Android
-            1. Descarregue **`app-arm64-v8a-*.apk`** no seu telemóvel.
+            1. Descarregue **`app-arm64-debug.apk`** no seu telemóvel.
             2. Toque no ficheiro descarregado e autorize **Instalar apps desconhecidas** se solicitado.
 
             ---

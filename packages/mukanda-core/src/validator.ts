@@ -227,11 +227,15 @@ export function validateForProfile(
     }
 
     // 4. Check VisuAlg-specific assignment operator `<-` in other languages
+    //    Ensure `<` and `-` are directly adjacent on the same line so `a < -5` is never flagged!
+    const nextTok = lexResult.tokens[i + 1];
     if (
       tok.type === 'OP' &&
       tok.value === '<' &&
-      lexResult.tokens[i + 1]?.type === 'OP' &&
-      lexResult.tokens[i + 1]?.value === '-' &&
+      nextTok?.type === 'OP' &&
+      nextTok?.value === '-' &&
+      tok.span.endLine === nextTok.span.line &&
+      tok.span.endColumn === nextTok.span.column &&
       programmingLanguage !== 'visualg'
     ) {
       diagnostics.push({
@@ -243,8 +247,8 @@ export function validateForProfile(
         suggestion: 'Substitua "<-" por "=".',
         line: tok.span.line,
         column: tok.span.column,
-        endLine: lexResult.tokens[i + 1].span.endLine,
-        endColumn: lexResult.tokens[i + 1].span.endColumn,
+        endLine: nextTok.span.endLine,
+        endColumn: nextTok.span.endColumn,
       });
     }
 

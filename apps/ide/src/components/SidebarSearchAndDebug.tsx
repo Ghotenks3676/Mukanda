@@ -74,7 +74,7 @@ export const SidebarSearch: React.FC<SearchProps> = ({ files, onJumpToMatch }) =
         <div className="sb-card">
           <input
             className="field-input"
-            placeholder="Pesquisar em todos os ficheiros .muk..."
+            placeholder="Pesquisar em todos os ficheiros..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -188,7 +188,7 @@ export const SidebarDebug: React.FC<DebugProps> = ({
                   {translateExecutionStatus(snapshot.status)}
                 </div>
                 <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                  {activeFilePath}
+                  {activeFilePath || 'Nenhum ficheiro aberto'}
                 </div>
               </div>
             </div>
@@ -198,15 +198,15 @@ export const SidebarDebug: React.FC<DebugProps> = ({
           </div>
 
           <div className="sb-debug-controls">
-            <button className="btn btn-sm btn-primary" onClick={onRun} title="Executar / Continuar (F5)">
+            <button className="btn btn-sm btn-primary" disabled={!activeFilePath} onClick={onRun} title="Executar / Continuar (F5)">
               <Play size={12} /> {snapshot.status === 'paused' ? 'Continuar' : 'Executar'}
               <span className="sb-kbd" style={{ marginLeft: 'auto', opacity: 0.85, color: '#fff', background: 'rgba(255,255,255,0.16)', borderColor: 'transparent' }}>F5</span>
             </button>
-            <button className="btn btn-sm" onClick={onStepOver} title="Avançar uma linha (F10)">
+            <button className="btn btn-sm" disabled={!activeFilePath} onClick={onStepOver} title="Avançar uma linha (F10)">
               <SkipForward size={12} /> Passo
               <span className="sb-kbd" style={{ marginLeft: 'auto' }}>F10</span>
             </button>
-            <button className="btn btn-sm" onClick={onStepInto} title="Entrar na função (F11)">
+            <button className="btn btn-sm" disabled={!activeFilePath} onClick={onStepInto} title="Entrar na função (F11)">
               <CornerDownRight size={12} /> Entrar
               <span className="sb-kbd" style={{ marginLeft: 'auto' }}>F11</span>
             </button>
@@ -221,7 +221,7 @@ export const SidebarDebug: React.FC<DebugProps> = ({
           </div>
 
           {onRestart && (
-            <button className="btn btn-sm" onClick={onRestart} style={{ width: '100%' }}>
+            <button className="btn btn-sm" disabled={!activeFilePath} onClick={onRestart} style={{ width: '100%' }}>
               <RotateCcw size={12} /> Reiniciar sessão de depuração
             </button>
           )}
@@ -364,7 +364,9 @@ export const SidebarDebug: React.FC<DebugProps> = ({
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--status-err)', display: 'inline-block' }} />
                   <span>
                     <strong>Linha {ln}</strong>{' '}
-                    <span style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>({activeFilePath})</span>
+                    {activeFilePath && (
+                      <span style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>({activeFilePath})</span>
+                    )}
                   </span>
                 </div>
                 <button

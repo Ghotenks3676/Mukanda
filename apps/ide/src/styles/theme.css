@@ -5073,3 +5073,144 @@ button:active:not(:disabled),
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ============================================
+   Studio Polish, Resizing State & Mobile Empty
+   ============================================ */
+
+body.resizing-col,
+body.resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.resizing-row,
+body.resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
+/* Crisp subtle elevation and hairline clarity */
+.vsc-shell {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.vsc-sidebar {
+  background: var(--bg-surface-muted);
+  transition: width 0.08s linear;
+}
+
+.vsc-tab {
+  position: relative;
+}
+
+.vsc-tab.active {
+  box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.04) inset;
+}
+
+.vsc-tab.active::before {
+  transition: opacity var(--dur-calm) var(--ease-calm), transform var(--dur-calm) var(--ease-calm);
+}
+
+.vsc-tab-close {
+  opacity: 0.45;
+}
+
+.vsc-tab:hover .vsc-tab-close,
+.vsc-tab.active .vsc-tab-close {
+  opacity: 0.9;
+}
+
+.vsc-panel {
+  animation: vscPanelRise var(--dur-calm) var(--ease-calm);
+}
+
+@keyframes vscPanelRise {
+  from { opacity: 0.7; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.menu-dropdown,
+.context-menu,
+.target-popover,
+.k-select-menu {
+  animation: vscPopoverIn var(--dur-fast) var(--ease-calm);
+  transform-origin: top center;
+}
+
+@keyframes vscPopoverIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Touch-friendly mobile empty state */
+.mobile-empty {
+  padding: 28px 20px;
+  gap: 12px;
+  text-align: center;
+}
+
+.mobile-empty-mark {
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 28px rgba(76, 141, 255, 0.14);
+}
+
+.mobile-empty-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+}
+
+.mobile-empty-desc {
+  margin: 0;
+  max-width: 280px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.mobile-empty-actions {
+  margin-top: 6px;
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-empty-actions .vsc-primary-btn,
+.mobile-empty-actions .vsc-secondary-btn {
+  height: 38px;
+  border-radius: 11px;
+  font-size: 13px;
+}
+
+/* Cleaner focus ring and subtle active accent glow */
+.vsc-primary-btn:hover:not(:disabled) {
+  box-shadow: 0 4px 14px rgba(76, 141, 255, 0.28);
+}
+
+.vsc-primary-btn:disabled,
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Mobile-friendly toast positioning */
+[data-platform="android"] .toast-banner {
+  bottom: 62px;
+  left: 12px;
+  right: 12px;
+  border-radius: 12px;
+  justify-content: center;
+  text-align: center;
+  backdrop-filter: blur(12px);
+}

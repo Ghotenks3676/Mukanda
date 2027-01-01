@@ -208,6 +208,9 @@ export const App: React.FC = () => {
   const vmRef = useRef<MukandaVM | null>(null);
   const consoleInputRef = useRef<HTMLInputElement | null>(null);
   const targetPopoverRef = useRef<HTMLDivElement | null>(null);
+  const androidMenuRef = useRef<HTMLDivElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const autoSaveTimerRef = useRef<number | null>(null);
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
   const folderUploadRef = useRef<HTMLInputElement | null>(null);
 
@@ -225,6 +228,9 @@ export const App: React.FC = () => {
     const closePopovers = (e: MouseEvent) => {
       if (targetPopoverRef.current && !targetPopoverRef.current.contains(e.target as Node)) {
         setTargetPopoverOpen(false);
+      }
+      if (androidMenuRef.current && !androidMenuRef.current.contains(e.target as Node)) {
+        setAndroidMenuOpen(false);
       }
     };
     window.addEventListener('mousedown', closePopovers);
@@ -347,19 +353,34 @@ export const App: React.FC = () => {
 
   const showToast = useCallback((msg: string) => {
     setStatusBanner(msg);
-    setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setStatusBanner((curr) => (curr === msg ? null : curr));
+      toastTimerRef.current = null;
     }, 2800);
   }, []);
 
   useEffect(() => {
-    if (!draggingResizer) return;
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (autoSaveTimerRef.current !== null) window.clearTimeout(autoSaveTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draggingResizer) {
+      document.body.classList.remove('resizing-col', 'resizing-row');
+      return;
+    }
+    document.body.classList.add(draggingResizer === 'sidebar' ? 'resizing-col' : 'resizing-row');
     const onMove = (e: MouseEvent) => {
       if (draggingResizer === 'sidebar') {
-        const nextW = Math.min(440, Math.max(210, e.clientX - 10));
+        const nextW = Math.min(440, Math.max(200, e.clientX - 44));
         updatePrefs({ sidebarWidth: nextW, sidebarOpen: true });
       } else if (draggingResizer === 'bottom') {
-        const nextH = Math.min(440, Math.max(120, window.innerHeight - e.clientY - 30));
+        const nextH = Math.min(440, Math.max(120, window.innerHeight - e.clientY - 24));
         updatePrefs({ bottomHeight: nextH, bottomOpen: true });
       }
     };
@@ -367,6 +388,7 @@ export const App: React.FC = () => {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => {
+      document.body.classList.remove('resizing-col', 'resizing-row');
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -403,7 +425,8 @@ export const App: React.FC = () => {
         setActiveModal((m) => (m === 'settings' ? null : 'settings'));
       } else if (mod && key === 'n') {
         e.preventDefault();
-        setNewFileDialogOpen(true);
+        if (activeProjectId) setNewFileDialogOpen(true);
+        else setNewProjDialogOpen(true);
       } else if (mod && key === 'o') {
         e.preventDefault();
         fileUploadRef.current?.click();
@@ -411,7 +434,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [activeProjectId]);
 
   const updateProjectBundle = useCallback(
     (bundle: ProjectBundle, syncServer = true) => {
@@ -919,14 +942,23 @@ export const App: React.FC = () => {
       ),
     };
     setDirtyFiles((prev) => new Set(prev).add(activeFile.path));
-    updateProjectBundle(nextBundle, Boolean(prefs.autoSave));
+    updateProjectBundle(nextBundle, false);
     if (prefs.autoSave) {
-      void saveFileToDevice(nextBundle, activeFile.path, nextContent, hostInfo.serverOnline);
-      setDirtyFiles((prev) => {
-        const next = new Set(prev);
-        next.delete(activeFile.path);
-        return next;
-      });
+      const savedPath = activeFile.path;
+      const savedContent = nextContent;
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+      }
+      autoSaveTimerRef.current = window.setTimeout(() => {
+        void saveProjectToServer(nextBundle);
+        void saveFileToDevice(nextBundle, savedPath, savedContent, hostInfo.serverOnline);
+        setDirtyFiles((prev) => {
+          const next = new Set(prev);
+          next.delete(savedPath);
+          return next;
+        });
+        autoSaveTimerRef.current = null;
+      }, 450);
     }
   };
 
@@ -938,7 +970,7 @@ export const App: React.FC = () => {
     const targetFile = activeBundle.files.find((f) => f.path === targetPath);
     if (!targetFile) return;
 
-    if (prefs.autoFormatOnSave) {
+    if (prefs.autoFormatOnSave && isMukandaFile(targetFile.name)) {
       const formatted = formatMukandaCode(targetFile.content, activeVariant, prefs.tabSize);
       bundleToSave = {
         ...activeBundle,
@@ -964,6 +996,10 @@ export const App: React.FC = () => {
 
   const handleFormat = () => {
     if (!activeBundle || !activeFile) return;
+    if (!isMukandaFile(activeFile.name)) {
+      showToast('A formatação automática aplica-se apenas a ficheiros Múkanda.');
+      return;
+    }
     recordHistory(activeFile.path, activeFile.content, 'Antes da formatação');
     const formatted = formatMukandaCode(activeFile.content, activeVariant, prefs.tabSize);
     handleEditorChange(formatted);
@@ -1172,6 +1208,10 @@ export const App: React.FC = () => {
 
   const handleConvertActiveFileToTarget = () => {
     if (!activeBundle || !activeFile) return;
+    if (!isMukandaFile(activeFile.name)) {
+      showToast('A conversão aplica-se apenas a ficheiros de código Múkanda.');
+      return;
+    }
     const { converted } = convertSourceToTarget(
       activeFile.content,
       activeBundle.project.programmingLanguage,
@@ -1184,6 +1224,10 @@ export const App: React.FC = () => {
 
   const handleApplyStarterTemplateForTarget = () => {
     if (!activeBundle || !activeFile) return;
+    if (!isMukandaFile(activeFile.name)) {
+      showToast('Os modelos aplicam-se apenas a ficheiros de código Múkanda.');
+      return;
+    }
     const nextCode = generateStarterCode(
       activeBundle.project.programmingLanguage,
       activeVariant,
@@ -1831,7 +1875,9 @@ export const App: React.FC = () => {
       <div className="console-output">
         {snapshot.output.length === 0 && snapshot.status === 'idle' && (
           <div style={{ color: 'var(--text-muted)' }}>
-            Prima Executar (F5) para correr "{activeFile?.name}".
+            {activeFile
+              ? `Prima Executar (F5) para correr "${activeFile.name}".`
+              : 'Abra ou crie um ficheiro para executar.'}
           </div>
         )}
         {snapshot.output.map((line, i) => (
@@ -1892,7 +1938,10 @@ export const App: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {allDiagnostics.length === 0 ? (
         <div style={{ fontSize: 12, color: 'var(--status-ok)', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <CheckCircle2 size={14} /> Sem erros nem avisos em "{activeFile?.name}".
+          <CheckCircle2 size={14} />{' '}
+          {activeFile
+            ? `Sem erros nem avisos em "${activeFile.name}".`
+            : 'Sem problemas detectados.'}
         </div>
       ) : (
         allDiagnostics.map((d) => (
@@ -2070,17 +2119,23 @@ export const App: React.FC = () => {
 
   const openEditorContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
+    const isCode = Boolean(activeFile && isMukandaFile(activeFile.name));
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
-      items: [
-        { id: 'ctx-run', label: 'Executar ficheiro', icon: <Play size={13} />, shortcut: 'F5', onSelect: handleRun },
-        { id: 'ctx-step', label: 'Depurar passo a passo', icon: <SkipForward size={13} />, shortcut: 'F10', onSelect: handleStepOver },
-        { id: 'ctx-fmt', label: 'Formatar código', icon: <Sparkles size={13} />, shortcut: 'Shift+Alt+F', separatorBefore: true, onSelect: handleFormat },
-        { id: 'ctx-find', label: 'Localizar e substituir', icon: <Search size={13} />, shortcut: 'Ctrl+F', onSelect: () => editorRef.current?.openSearch() },
-        { id: 'ctx-bp', label: `Ponto de paragem na linha ${cursorPos.line}`, separatorBefore: true, onSelect: () => toggleBreakpoint(cursorPos.line) },
-        { id: 'ctx-exp', label: 'Exportar código...', icon: <FileOutput size={13} />, onSelect: () => setExportOpen(true) },
-      ],
+      items: isCode
+        ? [
+            { id: 'ctx-run', label: 'Executar ficheiro', icon: <Play size={13} />, shortcut: 'F5', onSelect: handleRun },
+            { id: 'ctx-step', label: 'Depurar passo a passo', icon: <SkipForward size={13} />, shortcut: 'F10', onSelect: handleStepOver },
+            { id: 'ctx-fmt', label: 'Formatar código', icon: <Sparkles size={13} />, shortcut: 'Shift+Alt+F', separatorBefore: true, onSelect: handleFormat },
+            { id: 'ctx-find', label: 'Localizar e substituir', icon: <Search size={13} />, shortcut: 'Ctrl+F', onSelect: () => editorRef.current?.openSearch() },
+            { id: 'ctx-bp', label: `Ponto de paragem na linha ${cursorPos.line}`, separatorBefore: true, onSelect: () => toggleBreakpoint(cursorPos.line) },
+            { id: 'ctx-exp', label: 'Exportar código...', icon: <FileOutput size={13} />, onSelect: () => setExportOpen(true) },
+          ]
+        : [
+            { id: 'ctx-find', label: 'Localizar e substituir', icon: <Search size={13} />, shortcut: 'Ctrl+F', onSelect: () => editorRef.current?.openSearch() },
+            { id: 'ctx-save', label: 'Guardar ficheiro', icon: <Save size={13} />, shortcut: 'Ctrl+S', separatorBefore: true, onSelect: () => handleSaveFile() },
+          ],
     });
   };
 
@@ -2134,6 +2189,7 @@ export const App: React.FC = () => {
     if (!activeFile || !activeBundle) {
       return (
         <EmptyEditorState
+          isMobile={isAndroidLayout}
           onShowCommands={() => {
             setPaletteOpen(true);
             setPaletteQuery('>');
@@ -2148,6 +2204,7 @@ export const App: React.FC = () => {
             if (!activeBundle) setNewProjDialogOpen(true);
             else setNewFileDialogOpen(true);
           }}
+          onOpenLearn={() => openLearnTab('examples')}
         />
       );
     }
@@ -2308,7 +2365,7 @@ export const App: React.FC = () => {
           }}
           onApplyCodeToEditor={(nextCode) => {
             if (!activeBundle || !targetCodeFile) {
-              ensureScratchWorkspace(activeProgLang, 'traduzido.muk', nextCode);
+              ensureScratchWorkspace(activeProgLang, 'traduzido', nextCode);
               showToast('Código traduzido aberto em rascunho.');
               return;
             }
@@ -2324,7 +2381,7 @@ export const App: React.FC = () => {
           }}
           onInsertSnippet={(snippet) => {
             if (!activeBundle || !targetCodeFile) {
-              ensureScratchWorkspace(activeProgLang, 'rascunho.muk', snippet + '\n');
+              ensureScratchWorkspace(activeProgLang, 'rascunho', snippet + '\n');
               return;
             }
             handleSelectFile(targetCodeFile.path);
@@ -2614,8 +2671,8 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            <div className="omnibar-actions" style={{ position: 'relative' }}>
-              <button className="btn btn-icon" onClick={() => setExportOpen(true)} title="Exportar">
+            <div ref={androidMenuRef} className="omnibar-actions" style={{ position: 'relative' }}>
+              <button className="btn btn-icon" disabled={!activeFile || !isMukandaFile(activeFile.name)} onClick={() => setExportOpen(true)} title="Exportar">
                 <FileOutput size={14} />
               </button>
               <button
@@ -3434,9 +3491,17 @@ export const App: React.FC = () => {
                 onChange={(e) => setPaletteQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setPaletteOpen(false);
-                  if (e.key === 'Enter' && isCommandMode && matchingCommands.length > 0) {
-                    matchingCommands[0].action();
-                    setPaletteOpen(false);
+                  if (e.key === 'Enter') {
+                    if (isCommandMode && matchingCommands.length > 0) {
+                      matchingCommands[0].action();
+                      setPaletteOpen(false);
+                    } else if (!isCommandMode && paletteFileMatches.length > 0) {
+                      handleSelectFile(paletteFileMatches[0].path);
+                      setPaletteOpen(false);
+                    } else if (!isCommandMode && !activeBundle && paletteRecentMatches.length > 0) {
+                      void handleOpenRecent(paletteRecentMatches[0]);
+                      setPaletteOpen(false);
+                    }
                   }
                 }}
                 autoFocus
