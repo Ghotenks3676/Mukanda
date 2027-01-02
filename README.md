@@ -75,9 +75,9 @@ Aceda sempre à [**página de lançamentos**](https://github.com/Ghotenks3676/Mu
 |---|---|---|
 | **Windows 10 / 11 (64-bit)** | `Kisoneku.IDE_*_x64-setup.exe` | **Recomendado** — rápido e leve, instala sem precisar de administrador |
 | **Windows 10 / 11 (64-bit)** | `Kisoneku.IDE_*_x64_en-US.msi` | Alternativa em formato MSI |
-| **Linux (Ubuntu / Debian / Mint)** | `Kisoneku.IDE_*_amd64.deb` | **Recomendado** para distribuições baseadas em Debian |
-| **Linux (Qualquer distribuição)** | `Kisoneku.IDE_*_amd64.AppImage` | Versão portátil pronta a executar |
-| **Linux (Fedora / openSUSE)** | `Kisoneku.IDE-*.x86_64.rpm` | Pacote para sistemas baseados em RPM |
+| **Linux (Ubuntu / Debian / Mint)** | `kisoneku-ide_*_amd64.deb` | **Recomendado** para distribuições baseadas em Debian |
+| **Linux (Qualquer distribuição)** | `kisoneku-ide_*_amd64.AppImage` | Versão portátil pronta a executar |
+| **Linux (Fedora / openSUSE)** | `kisoneku-ide-*.x86_64.rpm` | Pacote para sistemas baseados em RPM |
 | **Android (maioria dos telemóveis)** | `app-arm64-debug.apk` | **Recomendado** — telemóveis modernos (64-bit) |
 | **Android (mais antigos)** | `app-arm-debug.apk` | Telemóveis de 32-bit |
 | **iOS (iPhone / iPad)** | `Kisoneku.IDE_*_iOS-unsigned.ipa` | Instalação via *sideload* (AltStore, SideStore, Sideloadly ou TrollStore) |
@@ -90,11 +90,11 @@ Aceda sempre à [**página de lançamentos**](https://github.com/Ghotenks3676/Mu
 ### Passos no Linux
 - **Ubuntu / Debian / Mint:** descarregue o ficheiro `.deb` e abra com o gestor de software ou execute:
   ```bash
-  sudo apt install ./Kisoneku.IDE_*_amd64.deb
+  sudo apt install ./kisoneku-ide_*_amd64.deb
   ```
 - **Fedora / openSUSE:** descarregue o ficheiro `.rpm` e execute:
   ```bash
-  sudo dnf install ./Kisoneku.IDE-*.x86_64.rpm
+  sudo dnf install ./kisoneku-ide-*.x86_64.rpm
   ```
 - **AppImage (qualquer Linux x64):** descarregue o `.AppImage`, dê permissão de execução (`chmod +x`) e abra directamente.
 

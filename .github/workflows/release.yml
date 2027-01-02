@@ -467,9 +467,9 @@ jobs:
             |---|---|---|
             | **Windows (x64)** | `Kisoneku.IDE_*_x64-setup.exe` | **Recomendado** — instalador NSIS leve por utilizador (não exige admin) |
             | **Windows (x64)** | `Kisoneku.IDE_*_x64_en-US.msi` | Pacote MSI para instalação tradicional / empresarial |
-            | **Linux (Ubuntu / Debian)** | `Kisoneku.IDE_*_amd64.deb` | **Recomendado** para Ubuntu, Debian, Mint e Pop!_OS |
-            | **Linux (Universal)** | `Kisoneku.IDE_*_amd64.AppImage` | Executável portátil para qualquer distribuição Linux x64 |
-            | **Linux (Fedora / openSUSE)** | `Kisoneku.IDE-*.x86_64.rpm` | Pacote RPM para distribuições baseadas em Red Hat / Fedora |
+            | **Linux (Ubuntu / Debian)** | `kisoneku-ide_*_amd64.deb` | **Recomendado** para Ubuntu, Debian, Mint e Pop!_OS |
+            | **Linux (Universal)** | `kisoneku-ide_*_amd64.AppImage` | Executável portátil para qualquer distribuição Linux x64 |
+            | **Linux (Fedora / openSUSE)** | `kisoneku-ide-*.x86_64.rpm` | Pacote RPM para distribuições baseadas em Red Hat / Fedora |
             | **Android (64-bit)** | `app-arm64-debug.apk` | **Recomendado** — compatível com quase todos os telemóveis modernos |
             | **Android (32-bit)** | `app-arm-debug.apk` | Apenas para dispositivos Android mais antigos |
             | **iOS (iPhone / iPad)** | `Kisoneku.IDE_*_iOS-unsigned.ipa` | `.ipa` sem assinatura para *sideload* (AltStore, SideStore, Sideloadly ou TrollStore) |
@@ -493,9 +493,9 @@ jobs:
             2. Execute o instalador e siga os passos. *(Se o Windows SmartScreen avisar, clique em **Mais informações → Executar assim mesmo**.)*
 
             ### Linux
-            - **Ubuntu / Debian / Mint:** descarregue o `.deb` e instale com `sudo apt install ./Kisoneku.IDE_*_amd64.deb`.
-            - **Fedora / openSUSE:** descarregue o `.rpm` e instale com `sudo dnf install ./Kisoneku.IDE-*.x86_64.rpm`.
-            - **Qualquer distribuição (AppImage):** descarregue o `.AppImage`, dê permissão com `chmod +x Kisoneku.IDE_*_amd64.AppImage` e execute.
+            - **Ubuntu / Debian / Mint:** descarregue o `.deb` e instale com `sudo apt install ./kisoneku-ide_*_amd64.deb`.
+            - **Fedora / openSUSE:** descarregue o `.rpm` e instale com `sudo dnf install ./kisoneku-ide-*.x86_64.rpm`.
+            - **Qualquer distribuição (AppImage):** descarregue o `.AppImage`, dê permissão com `chmod +x kisoneku-ide_*_amd64.AppImage` e execute.
 
             ### Android
             1. Descarregue **`app-arm64-debug.apk`** no seu telemóvel.
