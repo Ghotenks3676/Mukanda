@@ -359,46 +359,47 @@ jobs:
           NODE_BIN_DIR="$(dirname "$(command -v node)")"
           export PATH="$NODE_BIN_DIR:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-          APPLE_DIR="src-tauri/gen/apple"
-          PROJ_PATH="$(find "$APPLE_DIR" -maxdepth 1 -name '*.xcodeproj' | head -n 1)"
-          if [ -z "$PROJ_PATH" ]; then
-            echo "::error title=iOS project missing::Nenhum ficheiro .xcodeproj encontrado em $APPLE_DIR"
-            exit 1
-          fi
-          PROJ_NAME="$(basename "$PROJ_PATH" .xcodeproj)"
-          xcodebuild -list -project "$PROJ_PATH" | tee /tmp/ios-list.log
-          SCHEME="$(awk '/Schemes:/{flag=1;next}/^$/{flag=0}flag{print}' /tmp/ios-list.log | sed 's/^[[:space:]]*//' | grep -E '_iOS$' | head -n 1 || true)"
-          if [ -z "$SCHEME" ]; then
-            SCHEME="${PROJ_NAME}_iOS"
-          fi
+          HELP_TEXT="$(npx tauri ios build --help 2>&1 || true)"
+          echo "$HELP_TEXT"
 
-          if ! xcodebuild archive \
-            -project "$PROJ_PATH" \
-            -scheme "$SCHEME" \
-            -destination 'generic/platform=iOS' \
-            -configuration Release \
-            -archivePath "$APPLE_DIR/build/${PROJ_NAME}.xcarchive" \
-            IPHONEOS_DEPLOYMENT_TARGET=14.0 \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            DEVELOPMENT_TEAM="" 2>&1 | tee /tmp/ios-xcodebuild.log; then
-            ERR_SUMMARY="$(grep -iE 'error:|failed|not found|exit code|BUILD FAILED|scheme .* is not' /tmp/ios-xcodebuild.log | tail -n 14 | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g' || true)"
-            echo "::error title=iOS xcodebuild failed::PROJ=${PROJ_NAME} SCHEME=${SCHEME} :: ${ERR_SUMMARY}"
+          EXTRA_ARGS=(--target aarch64 --ci)
+          if echo "$HELP_TEXT" | grep -q -- '--no-sign'; then
+            EXTRA_ARGS+=(--no-sign)
+          fi
+          if echo "$HELP_TEXT" | grep -q -- '--archive-only'; then
+            EXTRA_ARGS+=(--archive-only)
+          fi
+          echo "A executar: npx tauri ios build ${EXTRA_ARGS[*]}"
+
+          if ! npx tauri ios build "${EXTRA_ARGS[@]}" 2>&1 | tee /tmp/ios-tauri-build.log; then
+            ERR_SUMMARY="$(grep -iE 'error|failed|not found|exit code|BUILD FAILED|signing|provision' /tmp/ios-tauri-build.log | tail -n 14 | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g' || true)"
+            echo "::error title=iOS tauri build failed::ARGS=${EXTRA_ARGS[*]} :: ${ERR_SUMMARY}"
             exit 1
           fi
 
           rm -rf ../../release-assets Payload
-          mkdir -p ../../release-assets Payload
-          APP_BUNDLE="$(find "$APPLE_DIR/build/${PROJ_NAME}.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)"
-          if [ -z "$APP_BUNDLE" ]; then
-            echo "::error title=iOS app bundle missing::Nenhum .app encontrado no xcarchive"
-            exit 1
-          fi
-          cp -R "$APP_BUNDLE" Payload/
+          mkdir -p ../../release-assets
+          EXISTING_IPA="$(find src-tauri/gen/apple/build -name '*.ipa' | head -n 1 || true)"
           VERSION="$(node -p "require('./package.json').version")"
-          zip -qrX "../../release-assets/Kisoneku.IDE_${VERSION}_iOS-unsigned.ipa" Payload
-          rm -rf Payload
+          IPA_NAME="Kisoneku.IDE_${VERSION}_iOS-unsigned.ipa"
+
+          if [ -n "$EXISTING_IPA" ]; then
+            cp "$EXISTING_IPA" "../../release-assets/${IPA_NAME}"
+          else
+            APP_BUNDLE="$(find src-tauri/gen/apple/build -name '*.app' -path '*.xcarchive/Products/Applications/*' | head -n 1 || true)"
+            if [ -z "$APP_BUNDLE" ]; then
+              APP_BUNDLE="$(find src-tauri/gen/apple/build -name '*.app' | head -n 1 || true)"
+            fi
+            if [ -z "$APP_BUNDLE" ]; then
+              echo "::error title=iOS bundle missing::Nenhum .ipa ou .app encontrado em src-tauri/gen/apple/build"
+              find src-tauri/gen/apple/build -maxdepth 5 || true
+              exit 1
+            fi
+            mkdir -p Payload
+            cp -R "$APP_BUNDLE" Payload/
+            zip -qrX "../../release-assets/${IPA_NAME}" Payload
+            rm -rf Payload
+          fi
           ls -lh ../../release-assets
 
       - name: Guardar artefactos iOS
