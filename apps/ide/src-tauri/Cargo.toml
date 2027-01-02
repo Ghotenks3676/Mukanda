@@ -1,6 +1,6 @@
 [package]
 name = "kisoneku-ide"
-version = "1.0.3"
+version = "1.0.4"
 description = "Kisonéku IDE — Ambiente multiplataforma do Projecto Múkanda"
 authors = ["Projecto Múkanda"]
 edition = "2021"

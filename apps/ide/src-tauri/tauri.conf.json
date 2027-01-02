@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kisonéku IDE",
-  "version": "1.0.3",
+  "mainBinaryName": "kisoneku-ide",
+  "version": "1.0.4",
   "identifier": "ao.mukanda.kisoneku",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -38,6 +39,14 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "iOS": {
+      "minimumSystemVersion": "14.0"
     }
   }
 }

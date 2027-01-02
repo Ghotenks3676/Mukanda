@@ -1,4 +1,4 @@
-name: Publicar Release (Windows + Android)
+name: Publicar Release (Windows + Android + Linux + iOS)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Tag da release (ex: v1.0.0)"
+        description: "Tag da release (ex: v1.0.4)"
         required: true
-        default: "v1.0.0"
+        default: "v1.0.4"
       prerelease:
         description: "Marcar como pré-lançamento (pre-release)"
         type: boolean
@@ -220,8 +220,173 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
 
+  build-linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Obter código do repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar dependências do sistema (WebKitGTK 4.1 / Tauri 2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libfuse2 \
+            rpm
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Configurar Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restaurar cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/ide/src-tauri
+
+      - name: Instalar dependências, testar e compilar frontend
+        run: |
+          npm install
+          npm test
+          npm run build
+
+      - name: Compilar pacotes Debian (.deb) e RPM (.rpm) com Tauri 2
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: npx tauri build --bundles deb,rpm --ci
+
+      - name: Compilar pacote AppImage (.AppImage) com Tauri 2
+        working-directory: apps/ide
+        env:
+          CI: "true"
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx tauri build --bundles appimage --ci
+
+      - name: Recolher instaladores Linux
+        run: |
+          mkdir -p release-assets
+          cp apps/ide/src-tauri/target/release/bundle/deb/*.deb release-assets/
+          cp apps/ide/src-tauri/target/release/bundle/rpm/*.rpm release-assets/
+          cp apps/ide/src-tauri/target/release/bundle/appimage/*.AppImage release-assets/
+          ls -lh release-assets
+
+      - name: Guardar artefactos Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: release-assets/*
+          if-no-files-found: error
+
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Obter código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Verificar / instalar ferramentas iOS (XcodeGen)
+        run: |
+          xcodebuild -version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Configurar Rust e alvo iOS (arm64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Restaurar cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/ide/src-tauri
+
+      - name: Instalar dependências, testar e compilar frontend
+        run: |
+          npm install
+          npm test
+          npm run build
+
+      - name: Inicializar projecto iOS do Tauri 2
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: npx tauri ios init --ci
+
+      - name: Compilar ficheiro .ipa sem assinatura (para sideload em iPhone/iPad)
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          APPLE_DIR="src-tauri/gen/apple"
+          PROJ_PATH="$(find "$APPLE_DIR" -maxdepth 1 -name '*.xcodeproj' | head -n 1)"
+          if [ -z "$PROJ_PATH" ]; then
+            echo "Erro: nenhum ficheiro .xcodeproj encontrado em $APPLE_DIR"
+            exit 1
+          fi
+          PROJ_NAME="$(basename "$PROJ_PATH" .xcodeproj)"
+          SCHEME="${PROJ_NAME}_iOS"
+
+          xcodebuild archive \
+            -project "$PROJ_PATH" \
+            -scheme "$SCHEME" \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath "$APPLE_DIR/build/${PROJ_NAME}.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM=""
+
+          rm -rf ../../release-assets Payload
+          mkdir -p ../../release-assets Payload
+          APP_BUNDLE="$(find "$APPLE_DIR/build/${PROJ_NAME}.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)"
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "Erro: nenhum bundle .app encontrado no arquivo xcarchive."
+            exit 1
+          fi
+          cp -R "$APP_BUNDLE" Payload/
+          VERSION="$(node -p "require('./package.json').version")"
+          zip -qrX "../../release-assets/Kisoneku.IDE_${VERSION}_iOS-unsigned.ipa" Payload
+          rm -rf Payload
+          ls -lh ../../release-assets
+
+      - name: Guardar artefactos iOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: release-assets/*
+          if-no-files-found: error
+
   publish-release:
-    needs: [build-windows, build-android]
+    needs: [build-windows, build-android, build-linux, build-ios]
     runs-on: ubuntu-latest
 
     steps:
@@ -235,6 +400,18 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: release-android
+          path: release-assets
+
+      - name: Obter artefactos Linux
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux
+          path: release-assets
+
+      - name: Obter artefactos iOS
+        uses: actions/download-artifact@v4
+        with:
+          name: release-ios
           path: release-assets
 
       - name: Listar instaladores para Release
@@ -266,22 +443,22 @@ jobs:
             |---|---|---|
             | **Windows (x64)** | `Kisoneku.IDE_*_x64-setup.exe` | **Recomendado** — instalador NSIS leve por utilizador (não exige admin) |
             | **Windows (x64)** | `Kisoneku.IDE_*_x64_en-US.msi` | Pacote MSI para instalação tradicional / empresarial |
+            | **Linux (Ubuntu / Debian)** | `Kisoneku.IDE_*_amd64.deb` | **Recomendado** para Ubuntu, Debian, Mint e Pop!_OS |
+            | **Linux (Universal)** | `Kisoneku.IDE_*_amd64.AppImage` | Executável portátil para qualquer distribuição Linux x64 |
+            | **Linux (Fedora / openSUSE)** | `Kisoneku.IDE-*.x86_64.rpm` | Pacote RPM para distribuições baseadas em Red Hat / Fedora |
             | **Android (64-bit)** | `app-arm64-debug.apk` | **Recomendado** — compatível com quase todos os telemóveis modernos |
             | **Android (32-bit)** | `app-arm-debug.apk` | Apenas para dispositivos Android mais antigos |
-
-            > **Linux (`.deb`, `.rpm`, `.AppImage`)** encontra-se temporariamente em pausa enquanto o empacotamento é finalizado.
+            | **iOS (iPhone / iPad)** | `Kisoneku.IDE_*_iOS-unsigned.ipa` | `.ipa` sem assinatura para *sideload* (AltStore, SideStore, Sideloadly ou TrollStore) |
 
             ---
 
             ## Destaques desta versão
 
-            - **Interface mais compacta e fluida:** barras mais enxutas, bordas arredondadas, transições suaves (`cubic-bezier`) e navegação relaxante tanto no **Desktop** quanto no **Telemóvel (Android)**.
-            - **Selector real de pastas:** ao clicar em **Abrir Pasta**, abre agora directamente um selector de pastas (inclusive no Android/Web via `webkitdirectory`, preservando subpastas).
-            - **Nova pasta sem fricção:** diálogo compacto estilo VS Code — basta digitar o nome da pasta e carregar `Enter` (com opção recolhida para ajustar linguagem/língua nacional).
-            - **Sem `.mukproj` intrusivo:** a IDE deixa de criar e mostrar ficheiros `.mukproj` automaticamente dentro das suas pastas.
-            - **Ficheiros vazios e extensão exacta:** criar `teste.txt` gera exactamente `teste.txt`; criar `teste` (sem extensão) gera `teste` sem forçar `.muk`, mantendo sintaxe e execução Múkanda.
-            - **Ícones por extensão:** identificação visual imediata para `.muk`, `.py`, `.cs`, `.alg`, `.por`, `.js`/`.ts`, `.json`, `.md`, `.txt`, `.sql`, `.html`, `.css`, scripts e pastas temáticas.
-            - **Janelas pop-up amplas:** **Línguas & Vocabulário**, **Bibliotecas**, **Centro de Aprendizagem** e **Configurações** abrem em modais espaçosos (e *bottom-sheets* no telemóvel).
+            - **Instaladores completos para Linux e iOS:** agora disponíveis pacotes **`.deb`**, **`.rpm`**, **`.AppImage`** (Linux x64) e **`.ipa`** sem assinatura (iPhone/iPad via *sideload*), além de **Windows** e **Android**.
+            - **Actualizações dentro da própria app:** verificação automática ou manual de novas versões no GitHub, com instalação automática opcional no Windows.
+            - **10 temas estilo VS Code e cores personalizadas:** escolha entre temas escuros e claros e ajuste cores ao seu gosto, com opção de **Modo Compacto**.
+            - **Ícones reais e realce de sintaxe completo:** 127 ícones oficiais estilo *Material Icon Theme* e realce de cores para `.cs`, `.cmd`/`.bat`, `.py`, `.js`/`.ts`, `.html`, `.css`, `.json`, `.sql`, `.md` e mais.
+            - **Experiência fluida no Desktop e Telemóvel:** interface moderna, bordas arredondadas, transições suaves e janelas pop-up amplas para Vocabulário, Bibliotecas, Aprendizagem e Configurações.
 
             ---
 
@@ -289,11 +466,21 @@ jobs:
 
             ### Windows
             1. Descarregue **`Kisoneku.IDE_*_x64-setup.exe`**.
-            2. Execute o instalador e siga os passos. *(Se o Windows SmartScreen avisar por ser uma build ainda não assinada com certificado EV, clique em **Mais informações → Executar assim mesmo**.)*
+            2. Execute o instalador e siga os passos. *(Se o Windows SmartScreen avisar, clique em **Mais informações → Executar assim mesmo**.)*
+
+            ### Linux
+            - **Ubuntu / Debian / Mint:** descarregue o `.deb` e instale com `sudo apt install ./Kisoneku.IDE_*_amd64.deb`.
+            - **Fedora / openSUSE:** descarregue o `.rpm` e instale com `sudo dnf install ./Kisoneku.IDE-*.x86_64.rpm`.
+            - **Qualquer distribuição (AppImage):** descarregue o `.AppImage`, dê permissão com `chmod +x Kisoneku.IDE_*_amd64.AppImage` e execute.
 
             ### Android
             1. Descarregue **`app-arm64-debug.apk`** no seu telemóvel.
             2. Toque no ficheiro descarregado e autorize **Instalar apps desconhecidas** se solicitado.
+
+            ### iOS (iPhone / iPad)
+            > Como esta versão ainda não é assinada pela App Store, o ficheiro `.ipa` precisa de ser instalado via *sideload* usando uma ferramenta gratuita como **AltStore**, **SideStore**, **Sideloadly** ou **TrollStore**.
+            1. Descarregue **`Kisoneku.IDE_*_iOS-unsigned.ipa`**.
+            2. Abra o `.ipa` na ferramenta de *sideload* (AltStore / SideStore / Sideloadly) para assinar com a sua conta Apple e instalar no dispositivo.
 
             ---
 

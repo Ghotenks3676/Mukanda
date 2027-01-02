@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from './workspaceStorage';
 
-export const APP_VERSION = '1.0.3';
+export const APP_VERSION = '1.0.4';
 export const GITHUB_REPO = 'Ghotenks3676/Mukanda';
 export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases`;
 const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
@@ -65,19 +65,42 @@ export async function getCurrentAppVersion(): Promise<string> {
   return APP_VERSION;
 }
 
-function detectIsAndroid(): boolean {
-  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+function detectPlatform(platformHint?: string): 'android' | 'ios' | 'linux' | 'windows' | 'other' {
+  const hint = (platformHint ?? '').toLowerCase();
+  if (hint === 'android' || hint === 'ios' || hint === 'linux' || hint === 'windows') {
+    return hint;
+  }
+  if (typeof navigator === 'undefined') return 'other';
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) return 'android';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (/Linux/i.test(ua)) return 'linux';
+  if (/Win/i.test(ua)) return 'windows';
+  return 'other';
 }
 
 export function pickBestAsset(assets: ReleaseAsset[], platformHint?: string): ReleaseAsset | null {
   if (assets.length === 0) return null;
-  const isAndroid = platformHint === 'android' || detectIsAndroid();
+  const platform = detectPlatform(platformHint);
 
-  if (isAndroid) {
+  if (platform === 'android') {
     return (
       assets.find((a) => /arm64.*\.apk$/i.test(a.name)) ??
       assets.find((a) => /universal.*\.apk$/i.test(a.name)) ??
       assets.find((a) => /\.apk$/i.test(a.name)) ??
+      null
+    );
+  }
+
+  if (platform === 'ios') {
+    return assets.find((a) => /\.ipa$/i.test(a.name)) ?? null;
+  }
+
+  if (platform === 'linux') {
+    return (
+      assets.find((a) => /\.AppImage$/i.test(a.name)) ??
+      assets.find((a) => /\.deb$/i.test(a.name)) ??
+      assets.find((a) => /\.rpm$/i.test(a.name)) ??
       null
     );
   }
@@ -196,10 +219,7 @@ export async function downloadAndInstallUpdate(
   asset: ReleaseAsset,
   opts?: { silent?: boolean; platformHint?: string }
 ): Promise<{ mode: 'installed' | 'downloaded'; message: string }> {
-  const isWindowsTauri =
-    isTauriRuntime() &&
-    !detectIsAndroid() &&
-    (opts?.platformHint === 'windows' || (typeof navigator !== 'undefined' && /Win/i.test(navigator.userAgent)));
+  const isWindowsTauri = isTauriRuntime() && detectPlatform(opts?.platformHint) === 'windows';
 
   if (isWindowsTauri) {
     const savedPath = await invoke<string>('download_and_launch_update', {

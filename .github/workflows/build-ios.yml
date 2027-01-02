@@ -1,0 +1,105 @@
+name: Compilar iOS (Tauri 2)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Obter código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Verificar / instalar ferramentas iOS (XcodeGen)
+        run: |
+          xcodebuild -version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Configurar Rust e alvo iOS (arm64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Restaurar cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/ide/src-tauri
+
+      - name: Instalar dependências, testar e compilar frontend
+        run: |
+          npm install
+          npm test
+          npm run build
+
+      - name: Inicializar projecto iOS do Tauri 2
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: npx tauri ios init --ci
+
+      - name: Compilar ficheiro .ipa sem assinatura (para sideload em iPhone/iPad)
+        working-directory: apps/ide
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          APPLE_DIR="src-tauri/gen/apple"
+          ls -la "$APPLE_DIR"
+          PROJ_PATH="$(find "$APPLE_DIR" -maxdepth 1 -name '*.xcodeproj' | head -n 1)"
+          if [ -z "$PROJ_PATH" ]; then
+            echo "Erro: nenhum ficheiro .xcodeproj encontrado em $APPLE_DIR"
+            exit 1
+          fi
+          PROJ_NAME="$(basename "$PROJ_PATH" .xcodeproj)"
+          SCHEME="${PROJ_NAME}_iOS"
+          echo "A compilar projecto: $PROJ_PATH (scheme: $SCHEME)"
+
+          # Compilar arquivo iOS Release para dispositivo real (arm64) sem exigir certificado Apple
+          xcodebuild archive \
+            -project "$PROJ_PATH" \
+            -scheme "$SCHEME" \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath "$APPLE_DIR/build/${PROJ_NAME}.xcarchive" \
+            IPHONEOS_DEPLOYMENT_TARGET=14.0 \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM=""
+
+          # Empacotar .app em estrutura Payload/ -> .ipa instalável via AltStore / SideStore / Sideloadly
+          rm -rf ios-dist Payload
+          mkdir -p ios-dist Payload
+          APP_BUNDLE="$(find "$APPLE_DIR/build/${PROJ_NAME}.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)"
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "Erro: nenhum bundle .app encontrado no arquivo xcarchive."
+            exit 1
+          fi
+          cp -R "$APP_BUNDLE" Payload/
+          VERSION="$(node -p "require('./package.json').version")"
+          IPA_NAME="Kisoneku.IDE_${VERSION}_iOS-unsigned.ipa"
+          zip -qrX "ios-dist/${IPA_NAME}" Payload
+          rm -rf Payload
+          ls -lh ios-dist
+
+      - name: Publicar pacote iOS (.ipa sem assinatura) como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: kisoneku-ios-ipa
+          path: apps/ide/ios-dist/*.ipa
+          if-no-files-found: error

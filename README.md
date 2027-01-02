@@ -12,7 +12,9 @@ Uma IDE moderna, rápida e multiplataforma do **Projecto Múkanda** que permite 
 
 [![Última Versão](https://img.shields.io/github/v/release/Ghotenks3676/Mukanda?label=Vers%C3%A3o&color=3b82f6&style=for-the-badge)](https://github.com/Ghotenks3676/Mukanda/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Ghotenks3676/Mukanda/releases/latest)
+[![Linux](https://img.shields.io/badge/Linux-.deb%20%7C%20.rpm%20%7C%20AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/Ghotenks3676/Mukanda/releases/latest)
 [![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/Ghotenks3676/Mukanda/releases/latest)
+[![iOS](https://img.shields.io/badge/iOS-IPA%20(Sideload)-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Ghotenks3676/Mukanda/releases/latest)
 
 <br />
 
@@ -73,19 +75,37 @@ Aceda sempre à [**página de lançamentos**](https://github.com/Ghotenks3676/Mu
 |---|---|---|
 | **Windows 10 / 11 (64-bit)** | `Kisoneku.IDE_*_x64-setup.exe` | **Recomendado** — rápido e leve, instala sem precisar de administrador |
 | **Windows 10 / 11 (64-bit)** | `Kisoneku.IDE_*_x64_en-US.msi` | Alternativa em formato MSI |
+| **Linux (Ubuntu / Debian / Mint)** | `Kisoneku.IDE_*_amd64.deb` | **Recomendado** para distribuições baseadas em Debian |
+| **Linux (Qualquer distribuição)** | `Kisoneku.IDE_*_amd64.AppImage` | Versão portátil pronta a executar |
+| **Linux (Fedora / openSUSE)** | `Kisoneku.IDE-*.x86_64.rpm` | Pacote para sistemas baseados em RPM |
 | **Android (maioria dos telemóveis)** | `app-arm64-debug.apk` | **Recomendado** — telemóveis modernos (64-bit) |
 | **Android (mais antigos)** | `app-arm-debug.apk` | Telemóveis de 32-bit |
+| **iOS (iPhone / iPad)** | `Kisoneku.IDE_*_iOS-unsigned.ipa` | Instalação via *sideload* (AltStore, SideStore, Sideloadly ou TrollStore) |
 
 ### Passos no Windows
 1. Descarregue o ficheiro **`Kisoneku.IDE_*_x64-setup.exe`**.
 2. Abra o instalador e conclua em poucos segundos.
    > *Se o Windows mostrar o aviso do SmartScreen, clique em **Mais informações → Executar assim mesmo**.*
 
+### Passos no Linux
+- **Ubuntu / Debian / Mint:** descarregue o ficheiro `.deb` e abra com o gestor de software ou execute:
+  ```bash
+  sudo apt install ./Kisoneku.IDE_*_amd64.deb
+  ```
+- **Fedora / openSUSE:** descarregue o ficheiro `.rpm` e execute:
+  ```bash
+  sudo dnf install ./Kisoneku.IDE-*.x86_64.rpm
+  ```
+- **AppImage (qualquer Linux x64):** descarregue o `.AppImage`, dê permissão de execução (`chmod +x`) e abra directamente.
+
 ### Passos no Android
 1. Descarregue o ficheiro **`app-arm64-debug.apk`** no seu telemóvel.
 2. Toque no ficheiro e autorize **Instalar apps desconhecidas** se o Android pedir.
 
-> *A versão para Linux está temporariamente em pausa e será disponibilizada numa próxima actualização.*
+### Passos no iOS (iPhone / iPad)
+> *Por ainda não estar publicada na App Store, a versão para iOS é disponibilizada como `.ipa` sem assinatura para instalação via sideload.*
+1. Descarregue o ficheiro **`Kisoneku.IDE_*_iOS-unsigned.ipa`**.
+2. Utilize uma aplicação como **AltStore**, **SideStore**, **Sideloadly** ou **TrollStore** para instalar no seu iPhone ou iPad.
 
 ---
 
