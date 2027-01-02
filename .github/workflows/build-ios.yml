@@ -58,19 +58,27 @@ jobs:
           CI: "true"
         run: |
           set -euo pipefail
+          NODE_BIN_DIR="$(dirname "$(command -v node)")"
+          export PATH="$NODE_BIN_DIR:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
           APPLE_DIR="src-tauri/gen/apple"
           ls -la "$APPLE_DIR"
           PROJ_PATH="$(find "$APPLE_DIR" -maxdepth 1 -name '*.xcodeproj' | head -n 1)"
           if [ -z "$PROJ_PATH" ]; then
-            echo "Erro: nenhum ficheiro .xcodeproj encontrado em $APPLE_DIR"
+            echo "::error title=iOS project missing::Nenhum ficheiro .xcodeproj encontrado em $APPLE_DIR"
             exit 1
           fi
           PROJ_NAME="$(basename "$PROJ_PATH" .xcodeproj)"
-          SCHEME="${PROJ_NAME}_iOS"
+          echo "=== Schemes disponíveis ==="
+          xcodebuild -list -project "$PROJ_PATH" | tee /tmp/ios-list.log
+          SCHEME="$(awk '/Schemes:/{flag=1;next}/^$/{flag=0}flag{print}' /tmp/ios-list.log | sed 's/^[[:space:]]*//' | grep -E '_iOS$' | head -n 1 || true)"
+          if [ -z "$SCHEME" ]; then
+            SCHEME="${PROJ_NAME}_iOS"
+          fi
           echo "A compilar projecto: $PROJ_PATH (scheme: $SCHEME)"
 
-          # Compilar arquivo iOS Release para dispositivo real (arm64) sem exigir certificado Apple
-          xcodebuild archive \
+          # Pré-compilar biblioteca Rust para iOS arm64 antes do xcodebuild para diagnósticos claros
+          if ! xcodebuild archive \
             -project "$PROJ_PATH" \
             -scheme "$SCHEME" \
             -destination 'generic/platform=iOS' \
@@ -80,14 +88,18 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            DEVELOPMENT_TEAM=""
+            DEVELOPMENT_TEAM="" 2>&1 | tee /tmp/ios-xcodebuild.log; then
+            ERR_SUMMARY="$(grep -iE 'error:|failed|not found|exit code|BUILD FAILED|scheme .* is not' /tmp/ios-xcodebuild.log | tail -n 14 | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g' || true)"
+            echo "::error title=iOS xcodebuild failed::PROJ=${PROJ_NAME} SCHEME=${SCHEME} :: ${ERR_SUMMARY}"
+            exit 1
+          fi
 
           # Empacotar .app em estrutura Payload/ -> .ipa instalável via AltStore / SideStore / Sideloadly
           rm -rf ios-dist Payload
           mkdir -p ios-dist Payload
           APP_BUNDLE="$(find "$APPLE_DIR/build/${PROJ_NAME}.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)"
           if [ -z "$APP_BUNDLE" ]; then
-            echo "Erro: nenhum bundle .app encontrado no arquivo xcarchive."
+            echo "::error title=iOS app bundle missing::Nenhum .app encontrado no xcarchive"
             exit 1
           fi
           cp -R "$APP_BUNDLE" Payload/

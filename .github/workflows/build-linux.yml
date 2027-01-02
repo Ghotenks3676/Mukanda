@@ -62,7 +62,13 @@ jobs:
         working-directory: apps/ide
         env:
           CI: "true"
-        run: npx tauri build --bundles deb,rpm --ci
+        run: |
+          set -o pipefail
+          if ! npx tauri build --bundles deb,rpm --ci 2>&1 | tee /tmp/linux-debrpm.log; then
+            ERR_SUMMARY="$(grep -iE 'error|failed|invalid|cannot|fatal' /tmp/linux-debrpm.log | tail -n 12 | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g' || true)"
+            echo "::error title=Linux deb/rpm build failed::${ERR_SUMMARY}"
+            exit 1
+          fi
 
       - name: Compilar pacote AppImage (.AppImage) com Tauri 2
         working-directory: apps/ide
@@ -70,7 +76,13 @@ jobs:
           CI: "true"
           NO_STRIP: "true"
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: npx tauri build --bundles appimage --ci
+        run: |
+          set -o pipefail
+          if ! npx tauri build --bundles appimage --ci 2>&1 | tee /tmp/linux-appimage.log; then
+            ERR_SUMMARY="$(grep -iE 'error|failed|invalid|cannot|fatal' /tmp/linux-appimage.log | tail -n 12 | tr '\n' ' ' | sed 's/%/%25/g; s/\r//g' || true)"
+            echo "::error title=Linux AppImage build failed::${ERR_SUMMARY}"
+            exit 1
+          fi
 
       - name: Publicar pacote Debian (.deb) como artefacto
         uses: actions/upload-artifact@v4
