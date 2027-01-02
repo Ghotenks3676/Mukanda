@@ -23,21 +23,36 @@ import {
   type DecorationSet,
   EditorView,
   GutterMarker,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
   gutter,
   highlightActiveLine,
   highlightActiveLineGutter,
+  hoverTooltip,
   keymap,
   lineNumbers,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import {
   BUILTIN_LIBRARIES,
+  CONCEPT_DESCRIPTIONS,
   buildKeywordMap,
+  getKeywordForConcept,
   getTargetLanguageGrammar,
   normalizeKeyword,
 } from '@mukanda/core';
-import type { Diagnostic, NationalLanguageVariant, ProgrammingLanguageId } from '@mukanda/core';
+import type {
+  Diagnostic,
+  LexiconTerm,
+  NationalLanguageVariant,
+  ProgrammingLanguageId,
+  SemanticConcept,
+} from '@mukanda/core';
 import { getFileExtension, isMukandaFile } from '../utils/fileTypes';
+import { createConventionalLanguage } from '../editor/syntaxModes';
+import { getIdeTheme } from '../themes/ideThemes';
+import type { IdeThemeId } from '../types/ide';
 
 export interface MukandaEditorHandle {
   insertAtCursor: (text: string, cursorOffsetBack?: number) => void;
@@ -59,7 +74,8 @@ interface Props {
   tabSize: number;
   wordWrap?: boolean;
   showLineNumbers?: boolean;
-  themeId: 'kisoneku-dark' | 'mukanda-oled' | 'luanda-light';
+  showInlineHints?: boolean;
+  themeId: IdeThemeId;
   onChange: (nextValue: string) => void;
   onToggleBreakpoint: (line: number) => void;
   onCursorChange?: (line: number, col: number) => void;
@@ -106,28 +122,22 @@ const debugLineField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-const mukandaHighlightDark = HighlightStyle.define([
-  { tag: tags.keyword, color: '#79B2FF', fontWeight: '600' },
-  { tag: tags.controlKeyword, color: '#9CC7FF', fontWeight: '600' },
-  { tag: tags.typeName, color: '#6AC4B2' },
-  { tag: tags.bool, color: '#E2AC6B', fontWeight: '600' },
-  { tag: tags.string, color: '#8CCAA5' },
-  { tag: tags.number, color: '#E2AC6B' },
-  { tag: tags.comment, color: '#6F7A8B', fontStyle: 'italic' },
-  { tag: tags.operator, color: '#A6B8D0' },
-  { tag: tags.variableName, color: '#E6EAF0' },
-]);
-
-const mukandaHighlightLight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#2563EB', fontWeight: '600' },
-  { tag: tags.controlKeyword, color: '#1D4ED8', fontWeight: '600' },
-  { tag: tags.typeName, color: '#0F766E' },
-  { tag: tags.bool, color: '#B45309', fontWeight: '600' },
-  { tag: tags.string, color: '#15803D' },
-  { tag: tags.number, color: '#B45309' },
-  { tag: tags.comment, color: '#707B8C', fontStyle: 'italic' },
-  { tag: tags.operator, color: '#475569' },
-  { tag: tags.variableName, color: '#14181F' },
+const ideSyntaxHighlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.definitionKeyword, tags.modifier, tags.moduleKeyword], color: 'var(--syn-keyword)', fontWeight: '500' },
+  { tag: [tags.controlKeyword, tags.operatorKeyword], color: 'var(--syn-control)', fontWeight: '500' },
+  { tag: [tags.typeName, tags.standard(tags.typeName)], color: 'var(--syn-type)' },
+  { tag: [tags.className, tags.definition(tags.className), tags.namespace], color: 'var(--syn-class)', fontWeight: '500' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.definition(tags.function(tags.variableName))], color: 'var(--syn-fn)' },
+  { tag: [tags.variableName, tags.definition(tags.variableName), tags.local(tags.variableName)], color: 'var(--syn-var)' },
+  { tag: [tags.propertyName, tags.attributeName], color: 'var(--syn-prop)' },
+  { tag: [tags.string, tags.special(tags.string), tags.docString, tags.regexp], color: 'var(--syn-string)' },
+  { tag: [tags.number, tags.integer, tags.float], color: 'var(--syn-number)' },
+  { tag: [tags.bool, tags.null, tags.atom], color: 'var(--syn-bool)', fontWeight: '600' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: 'var(--syn-comment)', fontStyle: 'italic' },
+  { tag: [tags.operator, tags.compareOperator, tags.arithmeticOperator, tags.logicOperator, tags.updateOperator], color: 'var(--syn-op)' },
+  { tag: [tags.punctuation, tags.bracket, tags.brace, tags.paren, tags.separator], color: 'var(--syn-punct)' },
+  { tag: [tags.meta, tags.annotation, tags.processingInstruction], color: 'var(--syn-meta)' },
+  { tag: [tags.labelName, tags.special(tags.variableName)], color: 'var(--syn-attr)' },
 ]);
 
 function createMukandaStreamLanguage(
@@ -148,11 +158,35 @@ function createMukandaStreamLanguage(
       : new Set<string>();
   const csControlSet = new Set(['if', 'else', 'for', 'foreach', 'while', 'do', 'switch', 'case', 'break', 'continue', 'return']);
 
-  return StreamLanguage.define({
-    token(stream) {
+  return StreamLanguage.define<{ inBlockComment: boolean }>({
+    startState() {
+      return { inBlockComment: false };
+    },
+    token(stream, state) {
+      if (state.inBlockComment) {
+        while (!stream.eol()) {
+          if (stream.match('*/')) {
+            state.inBlockComment = false;
+            break;
+          }
+          stream.next();
+        }
+        return 'comment';
+      }
       if (stream.eatSpace()) return null;
       if (programmingLanguage === 'python' && stream.match(/^#.*/)) return 'comment';
       if (programmingLanguage !== 'python' && stream.match(/^\/\/.*/)) return 'comment';
+      if (programmingLanguage !== 'python' && stream.match('/*')) {
+        state.inBlockComment = true;
+        while (!stream.eol()) {
+          if (stream.match('*/')) {
+            state.inBlockComment = false;
+            break;
+          }
+          stream.next();
+        }
+        return 'comment';
+      }
       if (programmingLanguage === 'csharp' && stream.match(/^\$"(?:[^"\\]|\\.)*"?/)) {
         return 'string';
       }
@@ -179,6 +213,7 @@ function createMukandaStreamLanguage(
           return 'keyword';
         }
         if (nativeTypesSet.has(word)) return 'typeName';
+        if (stream.match(/^\s*\(/, false)) return 'function';
         return 'variableName';
       }
       stream.next();
@@ -188,37 +223,430 @@ function createMukandaStreamLanguage(
 }
 
 function createSimpleTextLanguage(ext: string) {
-  if (ext === 'json' || ext === 'jsonc') {
-    return StreamLanguage.define({
-      token(stream) {
-        if (stream.eatSpace()) return null;
-        if (stream.match(/^"(?:[^"\\]|\\.)*"(?=\s*:)/)) return 'keyword';
-        if (stream.match(/^"(?:[^"\\]|\\.)*"?/)) return 'string';
-        if (stream.match(/^-?[0-9]+(?:\.[0-9]+)?/)) return 'number';
-        if (stream.match(/^(true|false|null)\b/)) return 'bool';
-        if (stream.match(/^\/\/.*/)) return 'comment';
-        stream.next();
-        return null;
-      },
-    });
-  }
-  if (ext === 'md' || ext === 'mdx') {
-    return StreamLanguage.define({
-      token(stream) {
-        if (stream.sol() && stream.match(/^#{1,6}\s.*/)) return 'keyword';
-        if (stream.match(/^`[^`]+`/)) return 'string';
-        if (stream.match(/^\*\*[^*]+\*\*/)) return 'controlKeyword';
-        stream.next();
-        return null;
-      },
-    });
-  }
+  const mode = createConventionalLanguage(ext);
+  if (mode) return mode;
   return StreamLanguage.define({
     token(stream) {
       stream.skipToEnd();
       return null;
     },
   });
+}
+
+const SHORT_CONCEPT_HINTS: Record<SemanticConcept, string> = {
+  PROGRAM: 'programa',
+  START: 'início',
+  END: 'fim',
+  VAR: 'var',
+  CONST: 'const',
+  OUTPUT: 'escrever',
+  INPUT: 'ler',
+  IF: 'se',
+  ELIF: 'senão se',
+  ELSE: 'senão',
+  WHILE: 'enquanto',
+  FOR: 'para',
+  FUNC: 'função',
+  RETURN: 'retornar',
+  BREAK: 'parar',
+  CONTINUE: 'continuar',
+  TRUE: 'verdadeiro',
+  FALSE: 'falso',
+  AND: 'e',
+  NOT: 'não',
+  IMPORT: 'importar',
+  TYPE_NUM: 'número',
+  TYPE_TEXT: 'texto',
+  TYPE_BOOL: 'lógico',
+};
+
+const MAX_VISIBLE_INLAY_HINTS = 120;
+const IDENT_CHAR_RE = /[\p{L}\p{N}_]/u;
+const IDENT_START_RE = /[\p{L}_]/u;
+
+class InlayHintWidget extends WidgetType {
+  readonly text: string;
+  constructor(text: string) {
+    super();
+    this.text = text;
+  }
+  eq(other: InlayHintWidget) {
+    return other.text === this.text;
+  }
+  toDOM() {
+    const span = document.createElement('span');
+    span.className = 'cm-muk-inlay-hint';
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = `→ ${this.text}`;
+    return span;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+interface VisibleKeywordMatch {
+  from: number;
+  to: number;
+  word: string;
+  concept: SemanticConcept;
+}
+
+function isInsideBlockCommentBefore(
+  state: EditorState,
+  pos: number,
+  programmingLanguage: ProgrammingLanguageId
+): boolean {
+  if (programmingLanguage === 'python' || pos <= 0) return false;
+  const prefix = state.doc.sliceString(0, Math.min(pos, 120000));
+  let inBlock = false;
+  let inString: '"' | "'" | null = null;
+  for (let i = 0; i < prefix.length; i++) {
+    const ch = prefix[i];
+    const next = prefix[i + 1];
+    if (inBlock) {
+      if (ch === '*' && next === '/') {
+        inBlock = false;
+        i++;
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        i++;
+      } else if (ch === inString || ch === '\n') {
+        inString = null;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      const nl = prefix.indexOf('\n', i + 2);
+      if (nl === -1) break;
+      i = nl;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlock = true;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inString = ch;
+    }
+  }
+  return inBlock;
+}
+
+function collectVisibleKeywords(
+  state: EditorState,
+  from: number,
+  to: number,
+  kwMap: Map<string, SemanticConcept>,
+  supportedConcepts: Set<SemanticConcept>,
+  programmingLanguage: ProgrammingLanguageId
+): VisibleKeywordMatch[] {
+  const matches: VisibleKeywordMatch[] = [];
+  const text = state.doc.sliceString(from, to);
+  const isPython = programmingLanguage === 'python';
+  let inBlockComment = isInsideBlockCommentBefore(state, from, programmingLanguage);
+  let inLineComment = false;
+  let inString: '"' | "'" | null = null;
+
+  let i = 0;
+  while (i < text.length && matches.length < MAX_VISIBLE_INLAY_HINTS) {
+    const ch = text[i];
+    const next = text[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      i++;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === inString || ch === '\n') {
+        inString = null;
+      }
+      i++;
+      continue;
+    }
+
+    if (isPython && ch === '#') {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (!isPython && ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 2;
+      continue;
+    }
+    if (!isPython && ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inString = ch;
+      i++;
+      continue;
+    }
+
+    if (IDENT_START_RE.test(ch)) {
+      const start = i;
+      i++;
+      while (i < text.length && IDENT_CHAR_RE.test(text[i])) {
+        i++;
+      }
+      const rawWord = text.slice(start, i);
+      const norm = normalizeKeyword(rawWord);
+      const concept = kwMap.get(norm);
+      if (concept && supportedConcepts.has(concept)) {
+        matches.push({
+          from: from + start,
+          to: from + i,
+          word: rawWord,
+          concept,
+        });
+      }
+      continue;
+    }
+
+    i++;
+  }
+
+  return matches;
+}
+
+function createInlayHintsExtension(
+  muk: boolean,
+  enabled: boolean,
+  variant: NationalLanguageVariant,
+  programmingLanguage: ProgrammingLanguageId
+) {
+  if (!muk || !enabled) return [];
+
+  const kwMap = buildKeywordMap(variant);
+  const grammar = getTargetLanguageGrammar(programmingLanguage);
+  const supportedConcepts = new Set(grammar.supportedConcepts);
+
+  const buildDecorations = (view: EditorView): DecorationSet => {
+    const builder = new RangeSetBuilder<Decoration>();
+    let total = 0;
+    let lastEnd = -1;
+
+    for (const range of view.visibleRanges) {
+      if (total >= MAX_VISIBLE_INLAY_HINTS) break;
+      const lineStart = view.state.doc.lineAt(range.from).from;
+      const lineEnd = view.state.doc.lineAt(range.to).to;
+      const start = Math.max(lineStart, lastEnd);
+      if (start >= lineEnd) continue;
+      const matches = collectVisibleKeywords(
+        view.state,
+        start,
+        lineEnd,
+        kwMap,
+        supportedConcepts,
+        programmingLanguage
+      );
+      lastEnd = lineEnd;
+      for (const m of matches) {
+        if (total >= MAX_VISIBLE_INLAY_HINTS) break;
+        const hint = SHORT_CONCEPT_HINTS[m.concept];
+        if (!hint) continue;
+        if (normalizeKeyword(m.word) === normalizeKeyword(hint)) continue;
+        builder.add(
+          m.to,
+          m.to,
+          Decoration.widget({
+            widget: new InlayHintWidget(hint),
+            side: 1,
+          })
+        );
+        total++;
+      }
+    }
+
+    return builder.finish();
+  };
+
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(view: EditorView) {
+        this.decorations = buildDecorations(view);
+      }
+      update(update: ViewUpdate) {
+        if (update.docChanged || update.viewportChanged) {
+          this.decorations = buildDecorations(update.view);
+        }
+      }
+    },
+    {
+      decorations: (v) => v.decorations,
+    }
+  );
+}
+
+function isPosInsideStringOrComment(
+  state: EditorState,
+  pos: number,
+  programmingLanguage: ProgrammingLanguageId
+): boolean {
+  const isPython = programmingLanguage === 'python';
+  const line = state.doc.lineAt(pos);
+  const beforeOnLine = state.doc.sliceString(line.from, pos);
+  let inBlock = isInsideBlockCommentBefore(state, line.from, programmingLanguage);
+  let inString: '"' | "'" | null = null;
+  for (let i = 0; i < beforeOnLine.length; i++) {
+    const ch = beforeOnLine[i];
+    const next = beforeOnLine[i + 1];
+    if (inBlock) {
+      if (ch === '*' && next === '/') {
+        inBlock = false;
+        i++;
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === inString) inString = null;
+      continue;
+    }
+    if (isPython && ch === '#') return true;
+    if (!isPython && ch === '/' && next === '/') return true;
+    if (!isPython && ch === '/' && next === '*') {
+      inBlock = true;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inString = ch;
+    }
+  }
+  return inBlock || inString !== null;
+}
+
+function createBilingualHoverExtension(
+  muk: boolean,
+  variant: NationalLanguageVariant,
+  programmingLanguage: ProgrammingLanguageId
+) {
+  if (!muk) return [];
+
+  const kwMap = buildKeywordMap(variant);
+  const termByConcept = new Map<SemanticConcept, LexiconTerm>();
+  for (const term of variant.terms) {
+    termByConcept.set(term.concept, term);
+  }
+  const grammar = getTargetLanguageGrammar(programmingLanguage);
+  const supportedConcepts = new Set(grammar.supportedConcepts);
+
+  return hoverTooltip(
+    (view, pos) => {
+      const line = view.state.doc.lineAt(pos);
+      const offset = pos - line.from;
+      const lineText = line.text;
+      if (!lineText) return null;
+
+      let start = offset;
+      let end = offset;
+      if (start > 0 && !IDENT_CHAR_RE.test(lineText[start] ?? '') && IDENT_CHAR_RE.test(lineText[start - 1] ?? '')) {
+        start--;
+        end--;
+      }
+      if (!IDENT_CHAR_RE.test(lineText[start] ?? '')) return null;
+      while (start > 0 && IDENT_CHAR_RE.test(lineText[start - 1])) start--;
+      while (end < lineText.length && IDENT_CHAR_RE.test(lineText[end])) end++;
+
+      const word = lineText.slice(start, end);
+      const wordFrom = line.from + start;
+      const wordTo = line.from + end;
+      if (isPosInsideStringOrComment(view.state, wordFrom, programmingLanguage)) {
+        return null;
+      }
+
+      const concept = kwMap.get(normalizeKeyword(word));
+      if (!concept || !supportedConcepts.has(concept)) return null;
+      const term = termByConcept.get(concept);
+      const desc = CONCEPT_DESCRIPTIONS[concept];
+      if (!term || !desc) return null;
+
+      return {
+        pos: wordFrom,
+        end: wordTo,
+        above: true,
+        create() {
+          const dom = document.createElement('div');
+          dom.className = 'cm-muk-hover-tooltip';
+
+          const header = document.createElement('div');
+          header.className = 'cm-muk-hover-header';
+
+          const kwEl = document.createElement('span');
+          kwEl.className = 'cm-muk-hover-kw';
+          kwEl.textContent = word;
+          header.appendChild(kwEl);
+
+          const statusEl = document.createElement('span');
+          const statusClass =
+            term.validationStatus === 'verified'
+              ? 'verified'
+              : term.validationStatus === 'proposed'
+                ? 'proposed'
+                : 'custom';
+          statusEl.className = `cm-muk-hover-badge ${statusClass}`;
+          statusEl.textContent =
+            term.validationStatus === 'verified'
+              ? 'Verificado'
+              : term.validationStatus === 'proposed'
+                ? 'Proposto'
+                : 'Personalizado';
+          header.appendChild(statusEl);
+          dom.appendChild(header);
+
+          const conceptEl = document.createElement('div');
+          conceptEl.className = 'cm-muk-hover-concept';
+          conceptEl.textContent = desc.label;
+          dom.appendChild(conceptEl);
+
+          const meaningEl = document.createElement('div');
+          meaningEl.className = 'cm-muk-hover-meaning';
+          meaningEl.textContent = term.meaningPt;
+          dom.appendChild(meaningEl);
+
+          if (term.grammaticalNote) {
+            const noteEl = document.createElement('div');
+            noteEl.className = 'cm-muk-hover-note';
+            noteEl.textContent = term.grammaticalNote;
+            dom.appendChild(noteEl);
+          }
+
+          if (term.example) {
+            const exEl = document.createElement('code');
+            exEl.className = 'cm-muk-hover-example';
+            exEl.textContent = term.example;
+            dom.appendChild(exEl);
+          }
+
+          return { dom };
+        },
+      };
+    },
+    { hoverTime: 280 }
+  );
 }
 
 export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(function MukandaCodeEditor(
@@ -235,6 +663,7 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
     tabSize,
     wordWrap = false,
     showLineNumbers = true,
+    showInlineHints = true,
     themeId,
     onChange,
     onToggleBreakpoint,
@@ -247,6 +676,7 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const isExternalSyncRef = useRef(false);
 
   const langCompartment = useRef(new Compartment());
   const themeCompartment = useRef(new Compartment());
@@ -255,6 +685,8 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
   const tabCompartment = useRef(new Compartment());
   const wrapCompartment = useRef(new Compartment());
   const lineNumCompartment = useRef(new Compartment());
+  const inlayHintsCompartment = useRef(new Compartment());
+  const hoverCompartment = useRef(new Compartment());
 
   const callbacksRef = useRef({
     onChange,
@@ -301,26 +733,29 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
     const grammar = getTargetLanguageGrammar(lang);
     const supported = new Set(grammar.supportedConcepts);
 
+    const startKw = getKeywordForConcept(v, 'START');
+    const endKw = getKeywordForConcept(v, 'END');
+
     const buildSnippet = (concept: string, keyword: string): string => {
       const semi = lang === 'csharp' ? ';' : '';
       if (concept === 'IF') {
         if (lang === 'python') return `${keyword} condicao:\n  `;
-        if (lang === 'visualg') return `${keyword} condicao kuyantika\n  \nkuzuba`;
-        return lang === 'csharp' ? `${keyword} (condicao) {\n  \n}` : `${keyword} (condicao) {\n  \n}`;
+        if (lang === 'visualg') return `${keyword} condicao ${startKw}\n  \n${endKw}`;
+        return `${keyword} (condicao) {\n  \n}`;
       }
       if (concept === 'WHILE') {
         if (lang === 'python') return `${keyword} condicao:\n  `;
-        if (lang === 'visualg') return `${keyword} condicao kuyantika\n  \nkuzuba`;
+        if (lang === 'visualg') return `${keyword} condicao ${startKw}\n  \n${endKw}`;
         return `${keyword} (condicao) {\n  \n}`;
       }
       if (concept === 'FOR') {
         if (lang === 'python') return `${keyword} i = 1..5:\n  `;
-        if (lang === 'visualg') return `${keyword} i = 1..5 kuyantika\n  \nkuzuba`;
+        if (lang === 'visualg') return `${keyword} i = 1..5 ${startKw}\n  \n${endKw}`;
         return `${keyword} i = 1..5 {\n  \n}`;
       }
       if (concept === 'FUNC') {
         if (lang === 'python') return `${keyword} nome():\n  `;
-        if (lang === 'visualg') return `${keyword} nome() kuyantika\n  \nkuzuba`;
+        if (lang === 'visualg') return `${keyword} nome() ${startKw}\n  \n${endKw}`;
         return `${keyword} nome() {\n  \n}`;
       }
       if (concept === 'OUTPUT') return `${keyword}("...")${semi}`;
@@ -392,14 +827,20 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
 
       // Also collect variables/functions declared in current document
       const text = context.state.doc.toString();
-      const identMatches = new Set<string>();
+      const identMatches = new Map<string, string>();
       const regex = /\b[\p{L}_][\p{L}\p{N}_]{1,32}\b/gu;
       let m: RegExpExecArray | null;
       while ((m = regex.exec(text)) !== null) {
-        identMatches.add(m[0]);
+        const norm = normalizeKeyword(m[0]);
+        if (!identMatches.has(norm)) identMatches.set(norm, m[0]);
       }
-      for (const id of identMatches) {
-        if (!v.terms.some((t) => t.keyword === id)) {
+      const termKeywords = new Set<string>();
+      for (const t of v.terms) {
+        termKeywords.add(normalizeKeyword(t.keyword));
+        for (const a of t.aliases) termKeywords.add(normalizeKeyword(a));
+      }
+      for (const [norm, id] of identMatches.entries()) {
+        if (!termKeywords.has(norm)) {
           options.push({ label: id, type: 'variable', detail: 'no ficheiro' });
         }
       }
@@ -417,13 +858,25 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
   };
 
   const makeThemeExtension = (size: number, tId: Props['themeId']) => {
-    const isLight = tId === 'luanda-light';
+    const isLight = getIdeTheme(tId).kind === 'light';
     return [
       EditorView.theme(
         {
-          '&': { fontSize: `${size}px` },
+          '&': { fontSize: `${size}px`, backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)' },
           '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
           '.cm-content': { caretColor: 'var(--accent)', padding: '12px 0' },
+          '.cm-gutters': {
+            backgroundColor: 'var(--bg-surface)',
+            color: 'var(--text-muted)',
+            borderRight: '1px solid var(--border-hairline)',
+          },
+          '.cm-activeLine': {
+            backgroundColor: isLight ? 'rgba(15, 23, 42, 0.045)' : 'rgba(255, 255, 255, 0.035)',
+          },
+          '.cm-activeLineGutter': {
+            backgroundColor: isLight ? 'rgba(15, 23, 42, 0.045)' : 'rgba(255, 255, 255, 0.035)',
+            color: 'var(--text-primary)',
+          },
           '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
           '.cm-selectionBackground, ::selection': {
             backgroundColor: 'var(--accent-soft) !important',
@@ -432,12 +885,12 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
             backgroundColor: 'var(--bg-elevated)',
             border: '1px solid var(--border-strong)',
             color: 'var(--text-primary)',
-            borderRadius: '6px',
+            borderRadius: '10px',
           },
         },
         { dark: !isLight }
       ),
-      syntaxHighlighting(isLight ? mukandaHighlightLight : mukandaHighlightDark),
+      syntaxHighlighting(ideSyntaxHighlight),
     ];
   };
 
@@ -545,11 +998,17 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
         completionCompartment.current.of(
           makeCompletionExtension(isMukFile, variant, programmingLanguage, activeDependencies)
         ),
+        inlayHintsCompartment.current.of(
+          createInlayHintsExtension(isMukFile, showInlineHints, variant, programmingLanguage)
+        ),
+        hoverCompartment.current.of(
+          createBilingualHoverExtension(isMukFile, variant, programmingLanguage)
+        ),
         themeCompartment.current.of(makeThemeExtension(fontSize, themeId)),
         lintCompartment.current.of(lintSource),
         customKeymap,
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !isExternalSyncRef.current) {
             callbacksRef.current.onChange(update.state.doc.toString());
           }
           if (update.selectionSet || update.docChanged) {
@@ -574,14 +1033,21 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
   }, []);
 
   // Sync external document value changes (tab switches, formatting, restore history)
+  // without marking newly opened/switched files as dirty!
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    const normalizedValue = value.replace(/\r\n/g, '\n');
     const currentText = view.state.doc.toString();
-    if (currentText !== value) {
-      view.dispatch({
-        changes: { from: 0, to: currentText.length, insert: value },
-      });
+    if (currentText !== normalizedValue) {
+      isExternalSyncRef.current = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: currentText.length, insert: normalizedValue },
+        });
+      } finally {
+        isExternalSyncRef.current = false;
+      }
     }
   }, [value]);
 
@@ -597,10 +1063,24 @@ export const MukandaCodeEditor = React.forwardRef<MukandaEditorHandle, Props>(fu
         completionCompartment.current.reconfigure(
           makeCompletionExtension(isMukFile, variant, programmingLanguage, activeDependencies)
         ),
+        hoverCompartment.current.reconfigure(
+          createBilingualHoverExtension(isMukFile, variant, programmingLanguage)
+        ),
       ],
     });
     forceLinting(view);
   }, [isMukFile, fileExt, variant, programmingLanguage, activeDependencies]);
+
+  // Toggle inlay hints instantaneously via Compartment without recreating EditorView
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: inlayHintsCompartment.current.reconfigure(
+        createInlayHintsExtension(isMukFile, showInlineHints, variant, programmingLanguage)
+      ),
+    });
+  }, [isMukFile, showInlineHints, variant, programmingLanguage]);
 
   // Force lint refresh immediately whenever diagnostics change (e.g. after switching language)
   useEffect(() => {

@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { FileJson, RotateCcw, Search } from 'lucide-react';
+import { ExternalLink, FileJson, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import type { NationalLanguagePack, ProgrammingLanguageId } from '@mukanda/core';
 import { DEFAULT_PREFS } from '../services/workspaceStorage';
-import type { HostToolchainInfo, IdePreferences } from '../types/ide';
+import { APP_VERSION, RELEASES_PAGE_URL, openExternalUrl, type UpdateCheckResult } from '../services/updater';
+import { IDE_THEMES, getIdeTheme } from '../themes/ideThemes';
+import type { CustomThemeColors, HostToolchainInfo, IdePreferences } from '../types/ide';
 
 type SettingsScope = 'user' | 'workspace';
-type SettingsCategory = 'commonly-used' | 'editor' | 'workbench' | 'execution' | 'languages' | 'environment';
+type SettingsCategory = 'commonly-used' | 'editor' | 'workbench' | 'execution' | 'languages' | 'updates' | 'environment';
 
 interface Props {
   prefs: IdePreferences;
@@ -16,6 +18,10 @@ interface Props {
   variantId: string;
   packs: NationalLanguagePack[];
   hostInfo: HostToolchainInfo;
+  appVersion?: string;
+  updateState?: UpdateCheckResult | null;
+  checkingUpdates?: boolean;
+  onCheckUpdates?: () => void;
   onUpdatePrefs: (patch: Partial<IdePreferences>) => void;
   onResetPrefs: () => void;
   onChangeProgrammingLanguage: (lang: ProgrammingLanguageId) => void;
@@ -28,6 +34,7 @@ const CATEGORIES: { id: SettingsCategory; label: string }[] = [
   { id: 'workbench', label: 'Bancada (Aparência)' },
   { id: 'execution', label: 'Execução e Validação' },
   { id: 'languages', label: 'Linguagem & Língua Nacional' },
+  { id: 'updates', label: 'Actualizações' },
   { id: 'environment', label: 'Ambiente & Ferramentas' },
 ];
 
@@ -40,6 +47,10 @@ export const SettingsEditorTab: React.FC<Props> = ({
   variantId,
   packs,
   hostInfo,
+  appVersion = APP_VERSION,
+  updateState,
+  checkingUpdates = false,
+  onCheckUpdates,
   onUpdatePrefs,
   onResetPrefs,
   onChangeProgrammingLanguage,
@@ -194,16 +205,117 @@ export const SettingsEditorTab: React.FC<Props> = ({
                   <span className="vsc-setting-cat">Bancada:</span>
                   <strong>Tema de Cores</strong>
                 </div>
-                <p className="vsc-setting-desc">Especifica o tema de cores utilizado na Kisonéku IDE.</p>
-                <select
-                  className="vsc-setting-select"
-                  value={prefs.theme}
-                  onChange={(e) => onUpdatePrefs({ theme: e.target.value as IdePreferences['theme'] })}
-                >
-                  <option value="kisoneku-dark">Escuro Moderno (VS Code Dark)</option>
-                  <option value="mukanda-oled">Noite OLED (Alto Contraste)</option>
-                  <option value="luanda-light">Claro Papel (Light)</option>
-                </select>
+                <p className="vsc-setting-desc">Escolha um tema estilo VS Code para a interface e o realce de sintaxe.</p>
+                <div className="theme-preset-grid">
+                  {IDE_THEMES.map((t) => {
+                    const active = prefs.theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={`theme-preset-card ${active ? 'active' : ''}`}
+                        onClick={() => onUpdatePrefs({ theme: t.id })}
+                        title={t.description}
+                      >
+                        <span
+                          className="theme-preset-preview"
+                          style={{ background: t.bgCanvas, borderColor: t.borderStrong }}
+                        >
+                          <span
+                            className="theme-preset-sidebar"
+                            style={{ background: t.bgSurfaceMuted, borderColor: t.borderHairline }}
+                          />
+                          <span className="theme-preset-editor" style={{ background: t.bgSurface }}>
+                            <span style={{ background: t.syntax.keyword, width: '52%' }} />
+                            <span style={{ background: t.syntax.fn, width: '74%' }} />
+                            <span style={{ background: t.syntax.string, width: '44%' }} />
+                          </span>
+                          <span className="theme-preset-accent" style={{ background: t.accent }} />
+                        </span>
+                        <span className="theme-preset-meta">
+                          <span className="theme-preset-name">{t.name}</span>
+                          <span className="theme-preset-kind">{t.kind === 'light' ? 'Claro' : 'Escuro'}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {show('workbench', 'Personalizar Cores do Tema', 'Ajuste manualmente cores de destaque, fundos e texto.', 'workbench.colorCustomizations') && (() => {
+              const activePalette = getIdeTheme(prefs.theme);
+              const custom = prefs.customColors ?? {};
+              const hasCustom = Object.values(custom).some(Boolean);
+              const fields: { key: keyof CustomThemeColors; label: string; fallback: string }[] = [
+                { key: 'accent', label: 'Cor de destaque', fallback: activePalette.accent },
+                { key: 'bgCanvas', label: 'Fundo principal', fallback: activePalette.bgCanvas },
+                { key: 'bgSurfaceMuted', label: 'Barra lateral', fallback: activePalette.bgSurfaceMuted },
+                { key: 'bgSurface', label: 'Fundo do editor', fallback: activePalette.bgSurface },
+                { key: 'textPrimary', label: 'Texto principal', fallback: activePalette.textPrimary },
+              ];
+              return (
+                <div className={`vsc-setting-row ${hasCustom ? 'modified' : ''}`}>
+                  <div className="vsc-setting-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span className="vsc-setting-cat">Bancada:</span>
+                      <strong>Personalizar Cores</strong>
+                    </span>
+                    {hasCustom && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => onUpdatePrefs({ customColors: {} })}
+                      >
+                        <RotateCcw size={12} /> Repor cores
+                      </button>
+                    )}
+                  </div>
+                  <p className="vsc-setting-desc">Sobrescreva cores do tema activo em tempo real (aplica-se imediatamente).</p>
+                  <div className="theme-custom-grid">
+                    {fields.map((f) => {
+                      const val = custom[f.key] || f.fallback;
+                      return (
+                        <label key={f.key} className="theme-color-field">
+                          <span className="theme-color-label">{f.label}</span>
+                          <span className="theme-color-control">
+                            <input
+                              type="color"
+                              value={val}
+                              onChange={(e) =>
+                                onUpdatePrefs({
+                                  customColors: {
+                                    ...custom,
+                                    [f.key]: e.target.value,
+                                  },
+                                })
+                              }
+                            />
+                            <code>{val.toUpperCase()}</code>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {show('workbench', 'Modo Compacto', 'Alterna entre espaçamento confortável (padrão) e layout compacto.', 'workbench.compactMode') && (
+              <div className={`vsc-setting-row ${isModified('compactMode') ? 'modified' : ''}`}>
+                <div className="vsc-setting-head">
+                  <span className="vsc-setting-cat">Bancada:</span>
+                  <strong>Modo Compacto</strong>
+                </div>
+                <p className="vsc-setting-desc">Por omissão a IDE utiliza um espaçamento confortável e mais arejado. Active se preferir maior densidade de informação.</p>
+                <label className="vsc-setting-check">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefs.compactMode)}
+                    onChange={(e) => onUpdatePrefs({ compactMode: e.target.checked })}
+                  />
+                  <span>Activar modo compacto (barras, abas e árvore mais estreitas).</span>
+                </label>
               </div>
             )}
 
@@ -276,6 +388,24 @@ export const SettingsEditorTab: React.FC<Props> = ({
                     onChange={(e) => onUpdatePrefs({ showLineNumbers: e.target.checked })}
                   />
                   <span>Mostrar números de linha à esquerda do código.</span>
+                </label>
+              </div>
+            )}
+
+            {show('editor', 'Dicas inline bilíngues', 'Mostra traduções curtas em português junto às palavras-chave da variante activa.', 'editor.inlayHints') && (
+              <div className={`vsc-setting-row ${isModified('showInlineHints') ? 'modified' : ''}`}>
+                <div className="vsc-setting-head">
+                  <span className="vsc-setting-cat">Editor:</span>
+                  <strong>Dicas inline bilíngues</strong>
+                </div>
+                <p className="vsc-setting-desc">Apresenta dicas subtis em português junto às palavras-chave em ficheiros Múkanda.</p>
+                <label className="vsc-setting-check">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefs.showInlineHints)}
+                    onChange={(e) => onUpdatePrefs({ showInlineHints: e.target.checked })}
+                  />
+                  <span>Activar dicas inline bilíngues no editor.</span>
                 </label>
               </div>
             )}
@@ -431,6 +561,81 @@ export const SettingsEditorTab: React.FC<Props> = ({
                     ))
                   )}
                 </select>
+              </div>
+            )}
+
+            {show('updates', 'Actualizações da Aplicação', 'Verifica e instala novas versões directamente do GitHub.', 'app.updates') && (
+              <div className="vsc-setting-row">
+                <div className="vsc-setting-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <span className="vsc-setting-cat">Actualizações:</span>
+                    <strong>Versões no GitHub</strong>
+                  </span>
+                  <span className="pill" style={{ height: 22, fontSize: 11 }}>
+                    Versão actual: v{appVersion}
+                  </span>
+                </div>
+                <p className="vsc-setting-desc">
+                  Verifique se existe uma nova versão publicada no GitHub sem precisar de abrir o navegador.
+                </p>
+
+                <label className="vsc-setting-check" style={{ marginBottom: 4 }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.autoCheckUpdates !== false}
+                    onChange={(e) => onUpdatePrefs({ autoCheckUpdates: e.target.checked })}
+                  />
+                  <span>Verificar automaticamente novas versões ao iniciar a IDE.</span>
+                </label>
+
+                <label className="vsc-setting-check" style={{ marginBottom: 10 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(prefs.autoUpdate)}
+                    onChange={(e) => onUpdatePrefs({ autoUpdate: e.target.checked })}
+                  />
+                  <span>Actualizar automaticamente no Windows quando houver nova versão (sem pedir confirmação).</span>
+                </label>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {onCheckUpdates && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={checkingUpdates}
+                      onClick={onCheckUpdates}
+                    >
+                      <RefreshCw size={12} className={checkingUpdates ? 'spin-icon' : undefined} />
+                      {checkingUpdates ? 'A verificar...' : 'Verificar actualizações'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void openExternalUrl(RELEASES_PAGE_URL)}
+                  >
+                    <ExternalLink size={12} /> Ver Releases no GitHub
+                  </button>
+                </div>
+
+                {updateState && (
+                  <div
+                    className={`notice-banner ${
+                      updateState.status === 'update-available'
+                        ? 'ok'
+                        : updateState.status === 'error'
+                          ? 'err'
+                          : ''
+                    }`}
+                    style={{ marginTop: 8 }}
+                  >
+                    {updateState.status === 'update-available'
+                      ? `Nova versão disponível: v${updateState.latestVersion}. Clique em "Verificar actualizações" para abrir o instalador.`
+                      : updateState.status === 'up-to-date'
+                        ? `Está a utilizar a versão mais recente (v${updateState.currentVersion}).`
+                        : `Não foi possível verificar: ${updateState.errorMessage}`}
+                  </div>
+                )}
               </div>
             )}
 

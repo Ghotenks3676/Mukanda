@@ -1,24 +1,4 @@
 import React from 'react';
-import {
-  BookText,
-  Database,
-  File,
-  FileCode2,
-  FileImage,
-  FileJson,
-  FileSliders,
-  FileSpreadsheet,
-  FileTerminal,
-  FileText,
-  Folder,
-  FolderCode,
-  FolderCog,
-  FolderGit2,
-  FolderOpen,
-  Image as ImageIcon,
-  Layers,
-  TestTube2,
-} from 'lucide-react';
 import { getFileExtension, isDotfile } from '../utils/fileTypes';
 
 interface FileIconProps {
@@ -27,144 +7,196 @@ interface FileIconProps {
   active?: boolean;
 }
 
-const BADGE_STYLE_BASE: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  borderRadius: 4,
-  fontFamily: 'var(--font-mono)',
-  fontWeight: 700,
-  letterSpacing: '-0.03em',
-  flexShrink: 0,
-  lineHeight: 1,
-};
+const ICON_BASE = '/material-icons';
 
-export const FileTypeIcon: React.FC<FileIconProps> = ({ fileName, size = 15, active = false }) => {
+function resolveFileIconName(fileName: string): string | null {
   const lower = (fileName.split(/[\\/]/).pop() ?? fileName).toLowerCase();
+
+  // Exact filenames (VS Code Material Icon Theme conventions)
+  if (lower === 'readme.md' || lower === 'readme.txt' || lower === 'readme') return 'readme';
+  if (lower === 'license' || lower === 'license.md' || lower === 'license.txt') return 'license';
+  if (lower === 'package.json' || lower === 'package-lock.json') return 'nodejs';
+  if (lower === 'tsconfig.json' || lower.startsWith('tsconfig.')) return 'tsconfig';
+  if (lower === 'vite.config.ts' || lower === 'vite.config.js' || lower === 'vite.config.mjs') return 'vite';
+  if (lower === 'tauri.conf.json' || lower === 'tauri.macos.conf.json' || lower === 'tauri.windows.conf.json') return 'tauri';
+  if (lower === 'cargo.toml' || lower === 'cargo.lock') return 'rust';
+  if (lower === 'dockerfile' || lower.startsWith('docker-compose')) return 'docker';
+  if (lower === '.gitignore' || lower === '.gitattributes' || lower === '.gitmodules') return 'git';
+  if (lower === '.env' || lower.startsWith('.env.')) return 'settings';
+  if (lower === 'favicon.svg' || lower === 'favicon.ico') return 'favicon';
+  if (lower === 'manifest.webmanifest' || lower === 'manifest.json') return 'tune';
+
   const ext = getFileExtension(lower);
 
-  // Special named files
-  if (lower === 'readme.md' || lower === 'readme') {
-    return <BookText size={size} color="#60a5fa" style={{ flexShrink: 0 }} />;
-  }
-  if (lower === 'license' || lower === 'license.md' || lower === 'license.txt') {
-    return <FileText size={size} color="#fbbf24" style={{ flexShrink: 0 }} />;
-  }
-  if (isDotfile(lower)) {
-    return <FileSliders size={size} color="#94a3b8" style={{ flexShrink: 0 }} />;
-  }
+  // Múkanda (.muk or extensionless code file) -> bespoke Múkanda emblem
+  if (ext === 'muk' || (ext === '' && !isDotfile(lower))) return null;
+  if (isDotfile(lower)) return 'settings';
 
-  // Múkanda (.muk or extensionless code file)
-  if (ext === 'muk' || ext === '') {
-    return (
-      <span
-        style={{
-          ...BADGE_STYLE_BASE,
-          width: size + 1,
-          height: size + 1,
-          fontSize: Math.max(8, Math.round(size * 0.56)),
-          background: active ? 'rgba(76, 141, 255, 0.24)' : 'rgba(76, 141, 255, 0.14)',
-          color: active ? '#8ab8ff' : '#5b9dff',
-          border: '1px solid rgba(76, 141, 255, 0.3)',
-        }}
-        title="Ficheiro Múkanda"
-      >
-        M
-      </span>
-    );
-  }
+  // Compound suffixes
+  if (lower.endsWith('.d.ts')) return 'typescript-def';
+  if (lower.endsWith('.js.map') || lower.endsWith('.ts.map')) return 'javascript-map';
 
-  // Compact language badges
-  const badgeMap: Record<string, { label: string; color: string; bg: string; border: string }> = {
-    py: { label: 'Py', color: '#60a5fa', bg: 'rgba(59, 130, 246, 0.15)', border: 'rgba(59, 130, 246, 0.35)' },
-    cs: { label: 'C#', color: '#c084fc', bg: 'rgba(168, 85, 247, 0.16)', border: 'rgba(168, 85, 247, 0.35)' },
-    alg: { label: 'Vg', color: '#34d399', bg: 'rgba(52, 211, 153, 0.15)', border: 'rgba(52, 211, 153, 0.35)' },
-    por: { label: 'Pt', color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.15)', border: 'rgba(45, 212, 191, 0.35)' },
-    js: { label: 'JS', color: '#facc15', bg: 'rgba(250, 204, 21, 0.14)', border: 'rgba(250, 204, 21, 0.35)' },
-    mjs: { label: 'JS', color: '#facc15', bg: 'rgba(250, 204, 21, 0.14)', border: 'rgba(250, 204, 21, 0.35)' },
-    jsx: { label: 'JX', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.15)', border: 'rgba(56, 189, 248, 0.35)' },
-    ts: { label: 'TS', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.16)', border: 'rgba(59, 130, 246, 0.35)' },
-    tsx: { label: 'TX', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)', border: 'rgba(56, 189, 248, 0.35)' },
-    html: { label: 'H', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.15)', border: 'rgba(251, 146, 60, 0.35)' },
-    htm: { label: 'H', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.15)', border: 'rgba(251, 146, 60, 0.35)' },
-    css: { label: '#', color: '#60a5fa', bg: 'rgba(96, 165, 250, 0.15)', border: 'rgba(96, 165, 250, 0.35)' },
-    rs: { label: 'Rs', color: '#f97316', bg: 'rgba(249, 115, 22, 0.15)', border: 'rgba(249, 115, 22, 0.35)' },
-    c: { label: 'C', color: '#93c5fd', bg: 'rgba(147, 197, 253, 0.15)', border: 'rgba(147, 197, 253, 0.35)' },
-    cpp: { label: 'C+', color: '#818cf8', bg: 'rgba(129, 140, 248, 0.15)', border: 'rgba(129, 140, 248, 0.35)' },
-    java: { label: 'Jv', color: '#f87171', bg: 'rgba(248, 113, 113, 0.15)', border: 'rgba(248, 113, 113, 0.35)' },
+  const extMap: Record<string, string> = {
+    py: 'python',
+    pyw: 'python',
+    ipynb: 'python',
+    cs: 'csharp',
+    csx: 'csharp',
+    csproj: 'visualstudio',
+    sln: 'visualstudio',
+    xaml: 'xaml',
+    java: 'java',
+    jar: 'java',
+    kt: 'kotlin',
+    kts: 'kotlin',
+    swift: 'swift',
+    dart: 'dart',
+    lua: 'lua',
+    pl: 'perl',
+    r: 'r',
+    go: 'go',
+    php: 'php',
+    rb: 'ruby',
+    rs: 'rust',
+    c: 'c',
+    h: 'c',
+    cpp: 'cpp',
+    cc: 'cpp',
+    cxx: 'cpp',
+    hpp: 'hpp',
+    js: 'javascript',
+    mjs: 'javascript',
+    cjs: 'javascript',
+    jsx: 'react',
+    ts: 'typescript',
+    mts: 'typescript',
+    cts: 'typescript',
+    tsx: 'react_ts',
+    vue: 'vue',
+    svelte: 'svelte',
+    html: 'html',
+    htm: 'html',
+    css: 'css',
+    scss: 'sass',
+    sass: 'sass',
+    less: 'css',
+    json: 'json',
+    jsonc: 'json',
+    json5: 'json',
+    webmanifest: 'tune',
+    yaml: 'yaml',
+    yml: 'yaml',
+    toml: 'toml',
+    xml: 'xml',
+    ini: 'settings',
+    cfg: 'settings',
+    conf: 'settings',
+    properties: 'settings',
+    md: 'markdown',
+    mdx: 'markdown',
+    txt: 'document',
+    log: 'log',
+    csv: 'table',
+    tsv: 'table',
+    sql: 'database',
+    db: 'database',
+    sqlite: 'database',
+    sh: 'console',
+    bash: 'console',
+    zsh: 'console',
+    fish: 'console',
+    cmd: 'console',
+    bat: 'console',
+    ps1: 'powershell',
+    psm1: 'powershell',
+    psd1: 'powershell',
+    png: 'image',
+    jpg: 'image',
+    jpeg: 'image',
+    gif: 'image',
+    webp: 'image',
+    bmp: 'image',
+    ico: 'image',
+    svg: 'svg',
+    mp4: 'video',
+    webm: 'video',
+    mkv: 'video',
+    mov: 'video',
+    mp3: 'audio',
+    wav: 'audio',
+    ogg: 'audio',
+    flac: 'audio',
+    pdf: 'pdf',
+    doc: 'word',
+    docx: 'word',
+    ppt: 'powerpoint',
+    pptx: 'powerpoint',
+    zip: 'zip',
+    rar: 'zip',
+    '7z': 'zip',
+    tar: 'zip',
+    gz: 'zip',
+    exe: 'exe',
+    msi: 'exe',
+    dll: 'dll',
+    apk: 'android',
+    aab: 'android',
+    gradle: 'gradle',
+    mukproj: 'tune',
   };
 
-  if (badgeMap[ext]) {
-    const b = badgeMap[ext];
+  return extMap[ext] ?? 'file';
+}
+
+export const FileTypeIcon: React.FC<FileIconProps> = ({ fileName, size = 16 }) => {
+  const iconName = resolveFileIconName(fileName);
+
+  // Bespoke vector icon for Múkanda (.muk / extensionless) files
+  if (iconName === null) {
     return (
-      <span
-        style={{
-          ...BADGE_STYLE_BASE,
-          width: size + 2,
-          height: size + 1,
-          fontSize: Math.max(7.5, Math.round(size * 0.5)),
-          background: b.bg,
-          color: b.color,
-          border: `1px solid ${b.border}`,
-        }}
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        style={{ flexShrink: 0, display: 'block' }}
+        aria-hidden="true"
       >
-        {b.label}
-      </span>
+        <rect x="2" y="2" width="20" height="20" rx="5" fill="#2563EB" fillOpacity="0.18" stroke="#60A5FA" strokeWidth="1.6" />
+        <path
+          d="M7 16.5V7.5L12 12.6L17 7.5V16.5"
+          stroke="#60A5FA"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
     );
   }
 
-  switch (ext) {
-    case 'json':
-    case 'jsonc':
-      return <FileJson size={size} color="#fbbf24" style={{ flexShrink: 0 }} />;
-    case 'md':
-    case 'mdx':
-      return <BookText size={size} color="#60a5fa" style={{ flexShrink: 0 }} />;
-    case 'txt':
-    case 'log':
-      return <FileText size={size} color="#94a3b8" style={{ flexShrink: 0 }} />;
-    case 'toml':
-    case 'yaml':
-    case 'yml':
-    case 'ini':
-    case 'cfg':
-    case 'conf':
-    case 'xml':
-      return <FileSliders size={size} color="#fb923c" style={{ flexShrink: 0 }} />;
-    case 'csv':
-    case 'tsv':
-      return <FileSpreadsheet size={size} color="#4ade80" style={{ flexShrink: 0 }} />;
-    case 'sql':
-    case 'db':
-    case 'sqlite':
-      return <Database size={size} color="#38bdf8" style={{ flexShrink: 0 }} />;
-    case 'sh':
-    case 'bash':
-    case 'zsh':
-    case 'cmd':
-    case 'bat':
-    case 'ps1':
-      return <FileTerminal size={size} color="#22d3ee" style={{ flexShrink: 0 }} />;
-    case 'png':
-    case 'jpg':
-    case 'jpeg':
-    case 'gif':
-    case 'svg':
-    case 'webp':
-    case 'ico':
-      return <FileImage size={size} color="#e879f9" style={{ flexShrink: 0 }} />;
-    case 'pdf':
-      return <FileText size={size} color="#f87171" style={{ flexShrink: 0 }} />;
-    case 'zip':
-    case 'tar':
-    case 'gz':
-    case '7z':
-      return <Layers size={size} color="#f59e0b" style={{ flexShrink: 0 }} />;
-    case 'mukproj':
-      return <FileCode2 size={size} color="#8bc34a" style={{ flexShrink: 0 }} />;
-    default:
-      return <File size={size} color="#8b95a5" style={{ flexShrink: 0 }} />;
-  }
+  return (
+    <img
+      src={`${ICON_BASE}/${iconName}.svg`}
+      alt=""
+      width={size}
+      height={size}
+      draggable={false}
+      style={{
+        width: size,
+        height: size,
+        flexShrink: 0,
+        display: 'block',
+        objectFit: 'contain',
+      }}
+      onError={(e) => {
+        const img = e.currentTarget;
+        if (!img.dataset.fallback) {
+          img.dataset.fallback = '1';
+          img.src = `${ICON_BASE}/file.svg`;
+        }
+      }}
+    />
+  );
 };
 
 interface FolderIconProps {
@@ -173,34 +205,56 @@ interface FolderIconProps {
   size?: number;
 }
 
-export const FolderTypeIcon: React.FC<FolderIconProps> = ({ name, open = false, size = 15 }) => {
-  const lower = name.toLowerCase();
-  if (lower === 'src' || lower === 'codigo' || lower === 'código' || lower === 'lib' || lower === 'app') {
-    return <FolderCode size={size} color={open ? '#60a5fa' : '#4c8dff'} style={{ flexShrink: 0 }} />;
-  }
-  if (lower === 'tests' || lower === 'test' || lower === 'testes') {
-    return <TestTube2 size={size - 1} color="#34d399" style={{ flexShrink: 0 }} />;
-  }
-  if (lower === 'assets' || lower === 'images' || lower === 'imagens' || lower === 'img' || lower === 'icons') {
-    return open ? (
-      <FolderOpen size={size} color="#e879f9" style={{ flexShrink: 0 }} />
-    ) : (
-      <ImageIcon size={size - 1} color="#d946ef" style={{ flexShrink: 0 }} />
-    );
-  }
-  if (lower === 'config' || lower === 'settings' || lower === '.github' || lower === 'scripts') {
-    return <FolderCog size={size} color="#fb923c" style={{ flexShrink: 0 }} />;
-  }
-  if (lower === 'docs' || lower === 'doc' || lower === 'referencias') {
-    return open ? (
-      <FolderOpen size={size} color="#38bdf8" style={{ flexShrink: 0 }} />
-    ) : (
-      <FolderGit2 size={size} color="#38bdf8" style={{ flexShrink: 0 }} />
-    );
-  }
-  return open ? (
-    <FolderOpen size={size} color="#eab308" style={{ flexShrink: 0 }} />
-  ) : (
-    <Folder size={size} color="#d4a348" style={{ flexShrink: 0 }} />
+function resolveFolderIconBase(name: string): string {
+  const lower = name.toLowerCase().trim();
+  if (lower === 'src' || lower === 'source' || lower === 'codigo' || lower === 'código') return 'folder-src';
+  if (lower === 'app' || lower === 'apps') return 'folder-app';
+  if (lower === 'components' || lower === 'componentes' || lower === 'ui') return 'folder-components';
+  if (lower === 'test' || lower === 'tests' || lower === 'testes' || lower === '__tests__') return 'folder-test';
+  if (lower === 'doc' || lower === 'docs' || lower === 'documentacao' || lower === 'referencias') return 'folder-docs';
+  if (lower === 'img' || lower === 'image' || lower === 'images' || lower === 'imagens' || lower === 'assets' || lower === 'icons') return 'folder-images';
+  if (lower === 'script' || lower === 'scripts' || lower === 'tools') return 'folder-scripts';
+  if (lower === 'config' || lower === 'configs' || lower === 'settings' || lower === '.vscode') return 'folder-config';
+  if (lower === 'lib' || lower === 'libs' || lower === 'packages') return 'folder-lib';
+  if (lower === 'public' || lower === 'static') return 'folder-public';
+  if (lower === 'style' || lower === 'styles' || lower === 'css') return 'folder-css';
+  if (lower === 'util' || lower === 'utils' || lower === 'helpers') return 'folder-utils';
+  if (lower === 'theme' || lower === 'themes' || lower === 'temas') return 'folder-theme';
+  if (lower === '.github' || lower === 'github') return 'folder-github';
+  if (lower === 'android') return 'folder-android';
+  if (lower === 'node_modules') return 'folder-node';
+  if (lower === 'dist' || lower === 'out' || lower === 'build' || lower === 'target') return 'folder-dist';
+  if (lower === 'core' || lower === 'mukanda-core') return 'folder-core';
+  if (lower === 'db' || lower === 'database' || lower === 'data' || lower === 'dados') return 'folder-database';
+  if (lower === 'archive' || lower === 'backup' || lower === 'backups') return 'folder-archive';
+  return 'folder-base';
+}
+
+export const FolderTypeIcon: React.FC<FolderIconProps> = ({ name, open = false, size = 16 }) => {
+  const base = resolveFolderIconBase(name);
+  const file = open ? `${base}-open.svg` : `${base}.svg`;
+
+  return (
+    <img
+      src={`${ICON_BASE}/${file}`}
+      alt=""
+      width={size}
+      height={size}
+      draggable={false}
+      style={{
+        width: size,
+        height: size,
+        flexShrink: 0,
+        display: 'block',
+        objectFit: 'contain',
+      }}
+      onError={(e) => {
+        const img = e.currentTarget;
+        if (!img.dataset.fallback) {
+          img.dataset.fallback = '1';
+          img.src = `${ICON_BASE}/${open ? 'folder-base-open.svg' : 'folder-base.svg'}`;
+        }
+      }}
+    />
   );
 };

@@ -2742,7 +2742,6 @@ code {
    VS Code Dark Modern / Workbench Complete Shell
    ============================================ */
 
-:root,
 [data-theme="kisoneku-dark"] {
   --bg-canvas: #181818;
   --bg-surface: #1f1f1f;
@@ -5213,4 +5212,542 @@ body.resizing-row * {
   justify-content: center;
   text-align: center;
   backdrop-filter: blur(12px);
+}
+
+/* Inline bilingual hints (Inlay Hints) & educational hover tooltip */
+.cm-muk-inlay-hint {
+  display: inline-block;
+  margin-left: 3px;
+  margin-right: 2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--font-ui);
+  font-size: 0.74em;
+  font-weight: 500;
+  font-style: italic;
+  line-height: 1.38;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  vertical-align: middle;
+  pointer-events: none;
+  user-select: none;
+  transition: color var(--dur-fast) var(--ease-calm), background-color var(--dur-fast) var(--ease-calm);
+}
+
+[data-theme="luanda-light"] .cm-muk-inlay-hint {
+  color: #334155;
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+[data-theme="mukanda-oled"] .cm-muk-inlay-hint {
+  color: #c2cad6;
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.editor-mount .cm-tooltip.cm-tooltip-hover {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-float);
+  padding: 0;
+  overflow: hidden;
+  animation: vscPopoverIn var(--dur-fast) var(--ease-calm);
+}
+
+.cm-muk-hover-tooltip {
+  max-width: min(320px, 86vw);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.cm-muk-hover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cm-muk-hover-kw {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.cm-muk-hover-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
+.cm-muk-hover-badge.verified {
+  color: var(--status-ok);
+  background: rgba(52, 199, 137, 0.16);
+  border: 1px solid rgba(52, 199, 137, 0.3);
+}
+
+.cm-muk-hover-badge.proposed {
+  color: var(--status-warn);
+  background: rgba(229, 169, 59, 0.16);
+  border: 1px solid rgba(229, 169, 59, 0.32);
+}
+
+.cm-muk-hover-badge.custom {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-strong);
+}
+
+[data-theme="luanda-light"] .cm-muk-hover-badge.verified {
+  color: #166534;
+  background: rgba(21, 128, 61, 0.12);
+  border-color: rgba(21, 128, 61, 0.28);
+}
+
+[data-theme="luanda-light"] .cm-muk-hover-badge.proposed {
+  color: #92400e;
+  background: rgba(180, 83, 9, 0.12);
+  border-color: rgba(180, 83, 9, 0.28);
+}
+
+[data-theme="luanda-light"] .cm-muk-hover-badge.custom {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.cm-muk-hover-concept {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cm-muk-hover-meaning {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.cm-muk-hover-note {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.cm-muk-hover-example {
+  display: block;
+  margin-top: 2px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[data-platform="android"] .cm-muk-inlay-hint {
+  font-size: 0.68em;
+  padding: 0 3px;
+  margin-left: 2px;
+}
+
+/* ============================================
+   Spacious Default vs Compact Mode, Fixed Active Tab
+   Indicator, Theme Presets & Custom Color Pickers
+   ============================================ */
+
+/* Default syntax token fallbacks before JS effect runs */
+:root {
+  --syn-keyword: #569cd6;
+  --syn-control: #c586c0;
+  --syn-type: #4ec9b0;
+  --syn-class: #4ec9b0;
+  --syn-fn: #dcdcaa;
+  --syn-var: #9cdcfe;
+  --syn-prop: #9cdcfe;
+  --syn-string: #ce9178;
+  --syn-number: #b5cea8;
+  --syn-bool: #569cd6;
+  --syn-comment: #6a9955;
+  --syn-op: #d4d4d4;
+  --syn-punct: #d4d4d4;
+  --syn-attr: #d7ba7d;
+  --syn-meta: #c586c0;
+}
+
+/* Comfortable / Spacious Default Density (when compactMode is false) */
+[data-density="comfortable"] .vsc-titlebar {
+  height: 44px;
+  padding: 0 14px 0 12px;
+  gap: 12px;
+}
+
+[data-density="comfortable"] .brand-pill {
+  font-size: 13.5px;
+  padding: 4px 8px;
+}
+
+[data-density="comfortable"] .vsc-command-box {
+  height: 30px;
+  font-size: 12.5px;
+  border-radius: 10px;
+  padding: 0 14px;
+  max-width: 520px;
+}
+
+[data-density="comfortable"] .vsc-profile-chip {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+[data-density="comfortable"] .vsc-activitybar {
+  width: 52px;
+  padding: 10px 0;
+}
+
+[data-density="comfortable"] .vsc-activity-group {
+  gap: 6px;
+  padding: 0 6px;
+}
+
+[data-density="comfortable"] .vsc-activity-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+
+[data-density="comfortable"] .vsc-activity-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+[data-density="comfortable"] .vsc-activity-btn.active::before {
+  left: -6px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+}
+
+[data-density="comfortable"] .vsc-explorer-titlebar {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 11px;
+}
+
+[data-density="comfortable"] .vsc-section-header {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+[data-density="comfortable"] .vsc-tree-row {
+  height: 29px;
+  font-size: 13px;
+  border-radius: 8px;
+  margin: 1px 6px;
+  gap: 7px;
+}
+
+[data-density="comfortable"] .vsc-tabbar {
+  height: 42px;
+  padding: 4px 8px 0;
+  gap: 4px;
+}
+
+[data-density="comfortable"] .vsc-tab {
+  height: 37px;
+  font-size: 13px;
+  padding: 0 11px 0 13px;
+  gap: 8px;
+  border-radius: 10px 10px 0 0;
+}
+
+[data-density="comfortable"] .vsc-breadcrumbs {
+  height: 28px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+
+[data-density="comfortable"] .vsc-statusbar {
+  height: 26px;
+  padding: 0 12px;
+  font-size: 11.5px;
+}
+
+[data-density="comfortable"] .vsc-status-item {
+  height: 21px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+[data-density="comfortable"] .vsc-primary-btn,
+[data-density="comfortable"] .vsc-secondary-btn {
+  height: 36px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+[data-density="comfortable"] .vsc-no-folder {
+  padding: 18px 16px 22px;
+  gap: 12px;
+}
+
+[data-density="comfortable"] .vsc-setting-row {
+  padding: 16px 18px;
+}
+
+/* Explicit Compact Density overrides */
+[data-density="compact"] .vsc-titlebar {
+  height: 34px;
+}
+
+[data-density="compact"] .vsc-activitybar {
+  width: 42px;
+}
+
+[data-density="compact"] .vsc-tree-row {
+  height: 23px;
+  font-size: 12px;
+}
+
+[data-density="compact"] .vsc-tabbar {
+  height: 32px;
+}
+
+[data-density="compact"] .vsc-tab {
+  height: 28px;
+  font-size: 11.5px;
+}
+
+/* Fix active tab indicator line — crisp, flush bottom border inside active tab */
+.vsc-tab {
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-bottom: none;
+}
+
+.vsc-tab.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-hairline);
+  box-shadow: none;
+}
+
+.vsc-tab.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  border-radius: 0;
+  background: var(--accent);
+}
+
+/* Subtle bottom seam blending active tab into editor surface */
+.vsc-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--bg-surface);
+}
+
+/* Clean dirty dot aligned with close button */
+.tab-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.vsc-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-warn);
+  flex-shrink: 0;
+}
+
+/* Theme preset picker grid (Settings) */
+.theme-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.theme-preset-card {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-preset-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.theme-preset-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.theme-preset-preview {
+  height: 52px;
+  border-radius: 8px;
+  border: 1px solid;
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  overflow: hidden;
+  position: relative;
+}
+
+.theme-preset-sidebar {
+  border-right: 1px solid;
+}
+
+.theme-preset-editor {
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.theme-preset-editor span {
+  height: 4px;
+  border-radius: 99px;
+  display: block;
+}
+
+.theme-preset-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+}
+
+.theme-preset-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.theme-preset-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-preset-kind {
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* Custom Theme Color Pickers */
+.theme-custom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.theme-color-field {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.theme-color-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.theme-color-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-color-control input[type="color"] {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.theme-color-control code {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* Ensure light mode overrides stay crisp across workbench surfaces */
+[data-theme="luanda-light"] .vsc-selected-folder,
+[data-theme="luanda-light"] .vsc-tree-row.selected-folder {
+  background: rgba(15, 23, 42, 0.055);
+}
+
+[data-theme="luanda-light"] .cm-editor {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+/* Updater spinning icon */
+.spin-icon {
+  animation: kSpin 0.9s linear infinite;
+}
+
+@keyframes kSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.vsc-status-update {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.vsc-status-update:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
 }

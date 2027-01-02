@@ -617,6 +617,119 @@ fn verify_csharp_code(_code: String) -> Result<CSharpVerifyResult, String> {
     })
 }
 
+#[tauri::command]
+fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+fn is_allowed_update_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.contains('\r') || trimmed.contains('\n') || trimmed.contains('\0') {
+        return false;
+    }
+    trimmed.starts_with("https://github.com/Ghotenks3676/Mukanda/releases/download/")
+        || trimmed.starts_with("https://objects.githubusercontent.com/")
+}
+
+#[tauri::command]
+async fn download_and_launch_update(
+    url: String,
+    file_name: String,
+    silent: Option<bool>,
+) -> Result<String, String> {
+    if !is_allowed_update_url(&url) {
+        return Err("Origem de actualização não autorizada.".to_string());
+    }
+    let safe_name = Path::new(&file_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(sanitize_segment)
+        .unwrap_or_else(|| "kisoneku-update.exe".to_string());
+    let lower = safe_name.to_lowercase();
+    if !lower.ends_with(".exe") && !lower.ends_with(".msi") && !lower.ends_with(".apk") {
+        return Err("Tipo de ficheiro de actualização inválido.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let use_silent = silent.unwrap_or(false);
+        return tauri::async_runtime::spawn_blocking(move || {
+            let updates_dir = std::env::temp_dir().join("kisoneku-updates");
+            fs::create_dir_all(&updates_dir)
+                .map_err(|e| format!("Falha ao criar pasta temporária: {e}"))?;
+            let dest = updates_dir.join(&safe_name);
+            let dest_str = dest.to_string_lossy().to_string();
+
+            let status = std::process::Command::new("curl.exe")
+                .args(["-fL", "--silent", "--show-error", "-o", &dest_str, &url])
+                .status()
+                .map_err(|e| format!("Falha ao iniciar transferência: {e}"))?;
+
+            if !status.success() {
+                let _ = fs::remove_file(&dest);
+                return Err("Não foi possível descarregar o instalador do GitHub.".to_string());
+            }
+
+            let meta = fs::metadata(&dest)
+                .map_err(|e| format!("Ficheiro descarregado não encontrado: {e}"))?;
+            if meta.len() < 10_000 {
+                let _ = fs::remove_file(&dest);
+                return Err("O instalador descarregado parece incompleto ou inválido.".to_string());
+            }
+
+            if lower.ends_with(".exe") && use_silent {
+                std::process::Command::new(&dest)
+                    .arg("/S")
+                    .spawn()
+                    .map_err(|e| format!("Falha ao iniciar o instalador: {e}"))?;
+            } else {
+                std::process::Command::new("cmd")
+                    .args(["/C", "start", "", &dest_str])
+                    .spawn()
+                    .map_err(|e| format!("Falha ao abrir o instalador: {e}"))?;
+            }
+
+            Ok(dest_str)
+        })
+        .await
+        .map_err(|e| format!("Erro na tarefa de actualização: {e}"))?;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (safe_name, silent);
+        Err("Instalação automática disponível no Windows. Descarregue o ficheiro directamente.".to_string())
+    }
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("URL inválida.".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        Ok(())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -637,7 +750,10 @@ pub fn run() {
             save_project,
             delete_project,
             save_exported_file,
-            verify_csharp_code
+            verify_csharp_code,
+            get_app_version,
+            download_and_launch_update,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar a aplicação Kisonéku IDE");

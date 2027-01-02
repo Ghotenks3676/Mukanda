@@ -1,8 +1,10 @@
 import type { Expr, ProgramAST, Stmt, TypeAnnotation } from './ast.js';
+import { getKeywordForConcept, normalizeKeyword } from './lexicon.js';
 import type {
   Diagnostic,
   ExecutionSnapshot,
   ExecutionStatus,
+  NationalLanguageVariant,
   RuntimeValue,
   SourceSpan,
   StackFrame,
@@ -84,6 +86,7 @@ export function formatRuntimeValue(val: RuntimeValue): string {
 export class MukandaVM {
   private ast: ProgramAST;
   private activeLibraries: Set<string>;
+  private variant?: NationalLanguageVariant;
   private breakpoints = new Set<number>();
   private scopes: ScopeFrame[] = [];
   private functions = new Map<string, UserFunc>();
@@ -98,9 +101,10 @@ export class MukandaVM {
   private lastAction: 'run' | 'stepInto' | 'stepOver' = 'run';
   private maxStepsPerRun = 50000;
 
-  constructor(ast: ProgramAST, projectDependencies: string[] = []) {
+  constructor(ast: ProgramAST, projectDependencies: string[] = [], variant?: NationalLanguageVariant) {
     this.ast = ast;
     this.activeLibraries = new Set([...ast.imports, ...projectDependencies]);
+    this.variant = variant;
     this.reset();
   }
 
@@ -501,11 +505,12 @@ export class MukandaVM {
           const endVal = yield* this.evalExpr(stmt.end);
           const stepVal = stmt.step ? yield* this.evalExpr(stmt.step) : 1;
           if (typeof startVal !== 'number' || typeof endVal !== 'number' || typeof stepVal !== 'number') {
+            const forKw = this.variant ? getKeywordForConcept(this.variant, 'FOR') : 'para';
             throw new VMRuntimeError(
               'E_FOR_TYPES',
               'Os limites e o passo do ciclo devem ser números.',
               'Um ciclo iterativo numérico exige valores numéricos para início, fim e passo.',
-              'Exemplo: kulandula i = 1..10',
+              `Exemplo: ${forKw} i = 1..10`,
               stmt.span
             );
           }
@@ -551,8 +556,26 @@ export class MukandaVM {
     const trimmed = raw.trim();
     if (declaredType === 'texto') return raw;
     if (declaredType === 'logico') {
-      const low = trimmed.toLowerCase();
-      return low === 'true' || low === 'verdadeiro' || low === 'kidi' || low === 'kiri' || low === 'sim' || low === '1';
+      const low = normalizeKeyword(trimmed);
+      const trueTokens = new Set(['true', 'verdadeiro', 'sim', '1']);
+      const falseTokens = new Set(['false', 'falso', 'nao', 'não', '0']);
+      if (this.variant) {
+        for (const term of this.variant.terms) {
+          if (term.concept === 'TRUE') {
+            trueTokens.add(normalizeKeyword(term.keyword));
+            for (const alias of term.aliases) {
+              trueTokens.add(normalizeKeyword(alias));
+            }
+          } else if (term.concept === 'FALSE') {
+            falseTokens.add(normalizeKeyword(term.keyword));
+            for (const alias of term.aliases) {
+              falseTokens.add(normalizeKeyword(alias));
+            }
+          }
+        }
+      }
+      if (falseTokens.has(low)) return false;
+      return trueTokens.has(low);
     }
     if (declaredType === 'numero') {
       const n = Number(trimmed);
@@ -802,11 +825,12 @@ export class MukandaVM {
   private callBuiltin(name: string, args: RuntimeValue[], span: SourceSpan): RuntimeValue | undefined {
     const requireLib = (libId: string) => {
       if (!this.activeLibraries.has(libId)) {
+        const importKw = this.variant ? getKeywordForConcept(this.variant, 'IMPORT') : 'importar';
         throw new VMRuntimeError(
           'E_LIB_NOT_LOADED',
           `A função "${name}" exige a biblioteca "${libId}".`,
           'A biblioteca não está activada no projecto nem importada neste ficheiro.',
-          `Active "${libId}" no Gestor de Bibliotecas ou adicione kuzombela "${libId}".`,
+          `Active "${libId}" no Gestor de Bibliotecas ou adicione ${importKw} "${libId}".`,
           span
         );
       }

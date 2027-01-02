@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpCircle,
   BookOpen,
   Bug,
   CheckCircle2,
@@ -36,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_NATIONAL_LANGUAGES,
   MukandaVM,
   convertSourceToTarget,
   findVariant,
@@ -74,8 +76,17 @@ import {
   translateExecutionStatus,
 } from './components/SidebarSearchAndDebug';
 import { TranslateEditorTab } from './components/TranslateEditorTab';
+import { UpdateModal } from './components/UpdateModal';
 import { WelcomeTab } from './components/WelcomeTab';
 import { SelectMenu } from './components/ui/Controls';
+import { getIdeTheme, hexToRgba } from './themes/ideThemes';
+import {
+  APP_VERSION,
+  checkForUpdates,
+  downloadAndInstallUpdate,
+  getCurrentAppVersion,
+  type UpdateCheckResult,
+} from './services/updater';
 import {
   buildDuplicateFileName,
   getFileTypeLabel,
@@ -178,6 +189,14 @@ export const App: React.FC = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState<string>(APP_VERSION);
+  const [updateState, setUpdateState] = useState<UpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateInstallMsg, setUpdateInstallMsg] = useState<string | null>(null);
+  const [updateInstallErr, setUpdateInstallErr] = useState<string | null>(null);
+  const updateAutoCheckedRef = useRef(false);
   const [newProjDialogOpen, setNewProjDialogOpen] = useState(false);
   const [newFileDialogOpen, setNewFileDialogOpen] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
@@ -221,8 +240,66 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', prefs.theme);
-  }, [prefs.theme]);
+    const palette = getIdeTheme(prefs.theme);
+    const custom = prefs.customColors ?? {};
+    const root = document.documentElement;
+    root.setAttribute(
+      'data-theme',
+      palette.kind === 'light'
+        ? 'luanda-light'
+        : palette.id === 'mukanda-oled'
+          ? 'mukanda-oled'
+          : 'kisoneku-dark'
+    );
+    root.setAttribute('data-theme-id', palette.id);
+    root.setAttribute('data-theme-kind', palette.kind);
+    root.setAttribute('data-density', prefs.compactMode ? 'compact' : 'comfortable');
+
+    const accent = custom.accent || palette.accent;
+    const bgCanvas = custom.bgCanvas || palette.bgCanvas;
+    const bgSurface = custom.bgSurface || palette.bgSurface;
+    const bgSurfaceMuted = custom.bgSurfaceMuted || palette.bgSurfaceMuted;
+    const textPrimary = custom.textPrimary || palette.textPrimary;
+
+    const vars: Record<string, string> = {
+      '--bg-canvas': bgCanvas,
+      '--bg-surface': bgSurface,
+      '--bg-surface-muted': bgSurfaceMuted,
+      '--bg-elevated': palette.bgElevated,
+      '--bg-hover': palette.bgHover,
+      '--bg-active': palette.bgActive,
+      '--border-hairline': palette.borderHairline,
+      '--border-subtle': palette.borderHairline,
+      '--border-strong': palette.borderStrong,
+      '--text-primary': textPrimary,
+      '--text-secondary': palette.textSecondary,
+      '--text-muted': palette.textMuted,
+      '--accent': accent,
+      '--accent-soft': hexToRgba(accent, palette.kind === 'light' ? 0.14 : 0.18),
+      '--accent-ink': palette.accentInk,
+      '--status-ok': palette.statusOk,
+      '--status-warn': palette.statusWarn,
+      '--status-err': palette.statusErr,
+      '--syn-keyword': palette.syntax.keyword,
+      '--syn-control': palette.syntax.control,
+      '--syn-type': palette.syntax.type,
+      '--syn-class': palette.syntax.className,
+      '--syn-fn': palette.syntax.fn,
+      '--syn-var': palette.syntax.variable,
+      '--syn-prop': palette.syntax.property,
+      '--syn-string': palette.syntax.string,
+      '--syn-number': palette.syntax.number,
+      '--syn-bool': palette.syntax.bool,
+      '--syn-comment': palette.syntax.comment,
+      '--syn-op': palette.syntax.operator,
+      '--syn-punct': palette.syntax.punctuation,
+      '--syn-attr': palette.syntax.attribute,
+      '--syn-meta': palette.syntax.meta,
+    };
+    for (const [k, v] of Object.entries(vars)) {
+      root.style.setProperty(k, v);
+    }
+  }, [prefs.theme, prefs.customColors, prefs.compactMode]);
 
   useEffect(() => {
     const closePopovers = (e: MouseEvent) => {
@@ -290,15 +367,26 @@ export const App: React.FC = () => {
   // Alias preserved for existing handlers while supporting Welcome/Settings tabs safely
   const activeFile = activeCodeFile;
 
+  const safePacks = useMemo(() => {
+    const nonEmpty = packs.filter((p) => p.variants.length > 0);
+    return nonEmpty.length > 0 ? nonEmpty : DEFAULT_NATIONAL_LANGUAGES;
+  }, [packs]);
+
   const { pack: activePack, variant: activeVariant } = useMemo(() => {
-    if (!activeBundle) {
-      return findVariant(packs, defaultNatLang.packId, defaultNatLang.variantId);
+    const reqPackId = activeBundle?.project.nationalLanguageId ?? defaultNatLang.packId;
+    const reqVariantId = activeBundle?.project.variantId ?? defaultNatLang.variantId;
+    const resolved = findVariant(safePacks, reqPackId, reqVariantId);
+    if (!resolved?.pack || !resolved?.variant) {
+      return findVariant(DEFAULT_NATIONAL_LANGUAGES, 'kimbundu', 'kimbundu-luanda');
     }
-    return findVariant(packs, activeBundle.project.nationalLanguageId, activeBundle.project.variantId);
-  }, [packs, activeBundle, defaultNatLang]);
+    return resolved;
+  }, [safePacks, activeBundle, defaultNatLang]);
 
   const activeProgLang: ProgrammingLanguageId =
     activeBundle?.project.programmingLanguage ?? defaultLang;
+  const isLightTheme = getIdeTheme(prefs.theme).kind === 'light';
+  const toggleLightDarkTheme = () =>
+    updatePrefs({ theme: isLightTheme ? 'kisoneku-dark' : 'luanda-light' });
 
   const parseOutput = useMemo(() => {
     if (!activeFile || !activeBundle || !isMukandaFile(activeFile.name)) {
@@ -310,14 +398,14 @@ export const App: React.FC = () => {
       activeBundle.project.nationalLanguageId,
       activeBundle.project.variantId,
       activeBundle.project.dependencies,
-      packs
+      safePacks
     );
     return {
       ast: res.program ?? { programName: null, imports: [], statements: [] },
       diagnostics: res.diagnostics,
       tokens: res.tokens,
     };
-  }, [activeFile, activeBundle, packs]);
+  }, [activeFile, activeBundle, safePacks]);
 
   const allDiagnostics = useMemo(() => {
     const list = [...parseOutput.diagnostics];
@@ -361,6 +449,76 @@ export const App: React.FC = () => {
       toastTimerRef.current = null;
     }, 2800);
   }, []);
+
+  const handleInstallUpdate = useCallback(
+    async (targetResult?: UpdateCheckResult | null, silent = false) => {
+      const current = targetResult ?? updateState;
+      if (!current?.asset) return;
+      setInstallingUpdate(true);
+      setUpdateInstallMsg(null);
+      setUpdateInstallErr(null);
+      try {
+        const res = await downloadAndInstallUpdate(current.asset, {
+          silent,
+          platformHint: hostInfo.platform,
+        });
+        setUpdateInstallMsg(res.message);
+        showToast(res.mode === 'installed' ? 'Actualização iniciada.' : `A transferir ${current.asset.name}...`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setUpdateInstallErr(msg);
+        showToast('Falha ao transferir actualização.');
+      } finally {
+        setInstallingUpdate(false);
+      }
+    },
+    [updateState, hostInfo.platform, showToast]
+  );
+
+  const handleCheckUpdates = useCallback(
+    async (opts?: { silent?: boolean; allowAutoInstall?: boolean }) => {
+      const silent = Boolean(opts?.silent);
+      setCheckingUpdates(true);
+      setUpdateInstallMsg(null);
+      setUpdateInstallErr(null);
+      if (!silent) {
+        setUpdateModalOpen(true);
+      }
+      const res = await checkForUpdates(hostInfo.platform);
+      setUpdateState(res);
+      setAppVersion(res.currentVersion);
+      setCheckingUpdates(false);
+
+      if (res.status === 'update-available') {
+        const isWinDesktop = hostInfo.isTauri && hostInfo.platform === 'windows';
+        if (opts?.allowAutoInstall && prefs.autoUpdate && isWinDesktop && res.asset) {
+          showToast(`Nova versão v${res.latestVersion} detectada. A actualizar automaticamente...`);
+          setUpdateModalOpen(true);
+          void handleInstallUpdate(res, true);
+        } else if (silent) {
+          showToast(`Nova versão disponível: v${res.latestVersion}`);
+          setUpdateModalOpen(true);
+        }
+      } else if (res.status === 'up-to-date' && !silent) {
+        showToast(`Já está na versão mais recente (v${res.currentVersion}).`);
+      }
+    },
+    [hostInfo.platform, hostInfo.isTauri, prefs.autoUpdate, showToast, handleInstallUpdate]
+  );
+
+  useEffect(() => {
+    void getCurrentAppVersion().then(setAppVersion);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || updateAutoCheckedRef.current) return;
+    if (prefs.autoCheckUpdates === false) return;
+    updateAutoCheckedRef.current = true;
+    const timer = window.setTimeout(() => {
+      void handleCheckUpdates({ silent: true, allowAutoInstall: true });
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [ready, prefs.autoCheckUpdates, handleCheckUpdates]);
 
   useEffect(() => {
     return () => {
@@ -627,7 +785,7 @@ export const App: React.FC = () => {
     const now = new Date().toISOString();
     const natLangId = opts.nationalLanguageId ?? activePack.id;
     const varId = opts.variantId ?? activeVariant.id;
-    const { variant: _chosenVariant } = findVariant(packs, natLangId, varId);
+    const { variant: _chosenVariant } = findVariant(safePacks, natLangId, varId);
     const chosenProgLang = opts.programmingLanguage ?? activeProgLang;
 
     // On Tauri desktop (Windows / Linux), ask where on disk to create the new folder!
@@ -1260,7 +1418,7 @@ export const App: React.FC = () => {
       );
       return null;
     }
-    const vm = new MukandaVM(parseOutput.ast, activeBundle.project.dependencies);
+    const vm = new MukandaVM(parseOutput.ast, activeBundle.project.dependencies, activeVariant);
     vm.setBreakpoints(activeBreakpoints);
     vmRef.current = vm;
     return vm;
@@ -1607,11 +1765,10 @@ export const App: React.FC = () => {
           },
           {
             id: 'theme-switch',
-            label: prefs.theme === 'luanda-light' ? 'Mudar para tema escuro' : 'Mudar para tema claro',
-            icon: prefs.theme === 'luanda-light' ? <Moon size={13} /> : <Sun size={13} />,
+            label: isLightTheme ? 'Mudar para tema escuro' : 'Mudar para tema claro',
+            icon: isLightTheme ? <Moon size={13} /> : <Sun size={13} />,
             separatorBefore: true,
-            onSelect: () =>
-              updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' }),
+            onSelect: toggleLightDarkTheme,
           },
           {
             id: 'toggle-android',
@@ -1734,6 +1891,12 @@ export const App: React.FC = () => {
             id: 'welcome-help',
             label: 'Boas-vindas',
             onSelect: openWelcomeTab,
+          },
+          {
+            id: 'check-updates',
+            label: 'Verificar actualizações...',
+            icon: <ArrowUpCircle size={13} />,
+            onSelect: () => void handleCheckUpdates({ silent: false }),
           },
           {
             id: 'about',
@@ -2263,6 +2426,7 @@ export const App: React.FC = () => {
           tabSize={prefs.tabSize}
           wordWrap={Boolean(prefs.wordWrap)}
           showLineNumbers={prefs.showLineNumbers !== false}
+          showInlineHints={Boolean(prefs.showInlineHints)}
           themeId={prefs.theme}
           onChange={handleEditorChange}
           onToggleBreakpoint={toggleBreakpoint}
@@ -2351,7 +2515,7 @@ export const App: React.FC = () => {
         activeBundle?.files.find((f) => f.path === activeBundle.project.entryFile) ?? activeBundle?.files[0] ?? null;
       return (
         <TranslateEditorTab
-          packs={packs}
+          packs={safePacks}
           activePack={activePack}
           activeVariant={activeVariant}
           activeProgrammingLanguage={activeProgLang}
@@ -2399,8 +2563,12 @@ export const App: React.FC = () => {
           programmingLanguage={activeProgLang}
           nationalLanguageId={activePack.id}
           variantId={activeVariant.id}
-          packs={packs}
+          packs={safePacks}
           hostInfo={hostInfo}
+          appVersion={appVersion}
+          updateState={updateState}
+          checkingUpdates={checkingUpdates}
+          onCheckUpdates={() => void handleCheckUpdates({ silent: false })}
           onUpdatePrefs={updatePrefs}
           onResetPrefs={() => {
             setPrefs(DEFAULT_PREFS);
@@ -2494,7 +2662,7 @@ export const App: React.FC = () => {
         onClose={() => setActiveModal(null)}
       >
         <TranslateEditorTab
-          packs={packs}
+          packs={safePacks}
           activePack={activePack}
           activeVariant={activeVariant}
           activeProgrammingLanguage={activeProgLang}
@@ -2630,8 +2798,12 @@ export const App: React.FC = () => {
           programmingLanguage={activeProgLang}
           nationalLanguageId={activePack.id}
           variantId={activeVariant.id}
-          packs={packs}
+          packs={safePacks}
           hostInfo={hostInfo}
+          appVersion={appVersion}
+          updateState={updateState}
+          checkingUpdates={checkingUpdates}
+          onCheckUpdates={() => void handleCheckUpdates({ silent: false })}
           onUpdatePrefs={updatePrefs}
           onResetPrefs={() => {
             setPrefs(DEFAULT_PREFS);
@@ -2642,6 +2814,22 @@ export const App: React.FC = () => {
           onSelectPackVariant={handleSelectPackVariant}
         />
       </IdeModalWindow>
+
+      <UpdateModal
+        open={updateModalOpen}
+        update={updateState}
+        checking={checkingUpdates}
+        installing={installingUpdate}
+        installMessage={updateInstallMsg}
+        installError={updateInstallErr}
+        autoCheckUpdates={prefs.autoCheckUpdates !== false}
+        autoUpdate={Boolean(prefs.autoUpdate)}
+        onToggleAutoCheck={(val) => updatePrefs({ autoCheckUpdates: val })}
+        onToggleAutoUpdate={(val) => updatePrefs({ autoUpdate: val })}
+        onCheckAgain={() => void handleCheckUpdates({ silent: false })}
+        onInstallNow={() => void handleInstallUpdate(updateState, false)}
+        onClose={() => setUpdateModalOpen(false)}
+      />
     </>
   );
 
@@ -2705,13 +2893,13 @@ export const App: React.FC = () => {
                   <button
                     className="menu-item"
                     onClick={() => {
-                      updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' });
+                      toggleLightDarkTheme();
                       setAndroidMenuOpen(false);
                     }}
                   >
                     <span className="menu-item-label">
-                      {prefs.theme === 'luanda-light' ? <Moon size={13} /> : <Sun size={13} />}
-                      {prefs.theme === 'luanda-light' ? 'Tema escuro' : 'Tema claro'}
+                      {isLightTheme ? <Moon size={13} /> : <Sun size={13} />}
+                      {isLightTheme ? 'Tema escuro' : 'Tema claro'}
                     </span>
                   </button>
                   <div className="menu-separator" />
@@ -2751,6 +2939,15 @@ export const App: React.FC = () => {
                     }}
                   >
                     <span className="menu-item-label"><Settings size={13} /> Configurações</span>
+                  </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => {
+                      setAndroidMenuOpen(false);
+                      void handleCheckUpdates({ silent: false });
+                    }}
+                  >
+                    <span className="menu-item-label"><ArrowUpCircle size={13} /> Verificar actualizações</span>
                   </button>
                   <div className="menu-separator" />
                   <button
@@ -2799,7 +2996,7 @@ export const App: React.FC = () => {
                   handleSelectPackVariant(pId, vId);
                 }}
                 ariaLabel="Língua nacional e variante"
-                options={packs.flatMap((p) =>
+                options={safePacks.flatMap((p) =>
                   p.variants.map((v) => ({
                     value: `${p.id}::${v.id}`,
                     label: `${p.name} (${v.region})`,
@@ -2925,7 +3122,7 @@ export const App: React.FC = () => {
           defaultProgLang={activeProgLang}
           defaultNationalLangId={activePack.id}
           defaultVariantId={activeVariant.id}
-          packs={packs}
+          packs={safePacks}
           onClose={() => setNewProjDialogOpen(false)}
           onCreate={handleCreateProject}
         />
@@ -2988,10 +3185,11 @@ export const App: React.FC = () => {
     { id: 'cmd-translate', label: 'Tradução: Abrir Línguas e Vocabulário', action: openTranslateTab },
     { id: 'cmd-libraries', label: 'Bibliotecas: Gerir Bibliotecas e Módulos', action: openLibrariesModal },
     { id: 'cmd-welcome', label: 'Ajuda: Boas-vindas', action: openWelcomeTab },
+    { id: 'cmd-updates', label: 'Sistema: Verificar Actualizações...', action: () => void handleCheckUpdates({ silent: false }) },
     {
       id: 'cmd-theme',
-      label: prefs.theme === 'luanda-light' ? 'Tema: Mudar para Escuro Moderno' : 'Tema: Mudar para Claro',
-      action: () => updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' }),
+      label: isLightTheme ? 'Tema: Mudar para Escuro Moderno' : 'Tema: Mudar para Claro',
+      action: toggleLightDarkTheme,
     },
     { id: 'cmd-toggle-sidebar', label: 'Ver: Alternar Painel Lateral', shortcut: 'Ctrl+B', action: () => updatePrefs({ sidebarOpen: !prefs.sidebarOpen }) },
     { id: 'cmd-toggle-panel', label: 'Ver: Alternar Painel Inferior', shortcut: 'Ctrl+J', action: () => updatePrefs({ bottomOpen: !prefs.bottomOpen }) },
@@ -3078,7 +3276,7 @@ export const App: React.FC = () => {
                       handleSelectPackVariant(pId, vId);
                     }}
                     ariaLabel="Língua nacional e variante"
-                    options={packs.flatMap((p) =>
+                    options={safePacks.flatMap((p) =>
                       p.variants.map((v) => ({
                         value: `${p.id}::${v.id}`,
                         label: `${p.name} — ${v.region}`,
@@ -3113,12 +3311,10 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="btn btn-ghost btn-icon"
-            onClick={() =>
-              updatePrefs({ theme: prefs.theme === 'luanda-light' ? 'kisoneku-dark' : 'luanda-light' })
-            }
-            title={prefs.theme === 'luanda-light' ? 'Mudar para tema escuro' : 'Mudar para tema claro'}
+            onClick={toggleLightDarkTheme}
+            title={isLightTheme ? 'Mudar para tema escuro' : 'Mudar para tema claro'}
           >
-            {prefs.theme === 'luanda-light' ? <Moon size={14} /> : <Sun size={14} />}
+            {isLightTheme ? <Moon size={14} /> : <Sun size={14} />}
           </button>
           <button
             type="button"
@@ -3455,6 +3651,17 @@ export const App: React.FC = () => {
           >
             <span>{activePack.name} · {activeVariant.region}</span>
           </button>
+          {updateState?.status === 'update-available' && (
+            <button
+              type="button"
+              className="vsc-status-item vsc-status-update"
+              onClick={() => setUpdateModalOpen(true)}
+              title={`Nova versão disponível: v${updateState.latestVersion}`}
+            >
+              <ArrowUpCircle size={12} />
+              <span>v{updateState.latestVersion}</span>
+            </button>
+          )}
           <span className="vsc-status-item" style={{ cursor: 'default' }}>
             {hostInfo.isTauri ? `Tauri 2` : hostInfo.serverOnline ? 'Disco local' : 'Web'}
           </span>
@@ -3602,16 +3809,25 @@ export const App: React.FC = () => {
             </div>
             <div className="modal-body" style={{ fontSize: 12.5, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
               <p style={{ margin: 0 }}>
-                <strong style={{ color: 'var(--text-primary)' }}>Kisonéku IDE</strong> integra o{' '}
+                <strong style={{ color: 'var(--text-primary)' }}>Kisonéku IDE v{appVersion}</strong> integra o{' '}
                 <strong style={{ color: 'var(--accent)' }}>Projecto Múkanda</strong>, permitindo programar com
                 palavras-chave de línguas nacionais angolanas em VisuAlg, Portugol Studio, Python e C#.
               </p>
               <p style={{ margin: 0 }}>
-                Formato de código: <code>.muk</code> · Ficheiro de projecto: <code>.mukproj</code> · Multiplataforma
-                nativa (Windows, Linux e Android via Tauri 2).
+                Multiplataforma nativa (Windows e Android via Tauri 2).
               </p>
             </div>
             <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setAboutOpen(false);
+                  void handleCheckUpdates({ silent: false });
+                }}
+              >
+                <ArrowUpCircle size={13} /> Verificar actualizações
+              </button>
               <button className="btn btn-primary" onClick={() => setAboutOpen(false)}>
                 Fechar
               </button>
@@ -3625,7 +3841,7 @@ export const App: React.FC = () => {
         defaultProgLang={activeProgLang}
         defaultNationalLangId={activePack.id}
         defaultVariantId={activeVariant.id}
-        packs={packs}
+        packs={safePacks}
         onClose={() => setNewProjDialogOpen(false)}
         onCreate={handleCreateProject}
       />

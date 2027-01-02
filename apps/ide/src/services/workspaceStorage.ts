@@ -24,6 +24,8 @@ const browserDirHandles = new Map<string, FileSystemDirectoryHandle>();
 
 export const DEFAULT_PREFS: IdePreferences = {
   theme: 'kisoneku-dark',
+  customColors: {},
+  compactMode: false,
   platformMode: 'auto',
   fontSize: 14,
   tabSize: 2,
@@ -36,6 +38,8 @@ export const DEFAULT_PREFS: IdePreferences = {
   minimap: false,
   autoOpenConsoleOnRun: true,
   autoOpenProblemsOnError: true,
+  autoCheckUpdates: true,
+  autoUpdate: false,
   sidebarOpen: true,
   sidebarWidth: 268,
   bottomOpen: false,

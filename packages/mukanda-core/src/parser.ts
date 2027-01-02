@@ -213,11 +213,14 @@ export function parseSource(
       advance();
       return 'logico';
     }
+    const numKw = getKeywordForConcept(variant, 'TYPE_NUM');
+    const textKw = getKeywordForConcept(variant, 'TYPE_TEXT');
+    const boolKw = getKeywordForConcept(variant, 'TYPE_BOOL');
     pushError(
       'E_TYPE_UNKNOWN',
       `Tipo desconhecido "${tok.value}".`,
-      'Os tipos suportados nesta versão são numérico (monde/int/double), texto (kizuelu/string) e lógico (kifa/bool).',
-      'Use ": monde", ": kizuelu" ou ": kifa" (ou tipos nativos da linguagem seleccionada).',
+      `Os tipos suportados nesta versão são numérico (${numKw}/int/double), texto (${textKw}/string) e lógico (${boolKw}/bool).`,
+      `Use ": ${numKw}", ": ${textKw}" ou ": ${boolKw}" (ou tipos nativos da linguagem seleccionada).`,
       tok.span
     );
     advance();
@@ -235,7 +238,7 @@ export function parseSource(
         pushError(
           'E_PY_BLOCK_STYLE',
           `Em Python os blocos devem abrir com ":" e indentação (encontrado "${found}").`,
-          'Python não utiliza chavetas "{ }" nem delimitadores de bloco como "kuyantika"/"kuzuba".',
+          `Python não utiliza chavetas "{ }" nem delimitadores de bloco como "${startKw}"/"${endKw}".`,
           'Coloque ":" no final do cabeçalho e indente as instruções seguintes.',
           current().span
         );
@@ -1120,7 +1123,7 @@ export function parseSource(
         pushError(
           'E_PY_NO_VAR_KEYWORD',
           `Em Python não se utiliza "${tok.value}" para declarar ${isConst ? 'constantes' : 'variáveis'}.`,
-          'Python utiliza tipagem dinâmica por atribuição directa (sem palavra-chave "var", "kulunda" ou "const").',
+          `Python utiliza tipagem dinâmica por atribuição directa (sem palavra-chave "var", "${tok.value}" ou "const").`,
           'Remova a palavra-chave e atribua directamente: nome = valor',
           tok.span
         );
@@ -1192,7 +1195,7 @@ export function parseSource(
         pushError(
           'E_INPUT_VAR',
           `Quando usada como instrução isolada, "${tok.value}(variavel)" espera o nome da variável a preencher.`,
-          'Também pode escrever: nome = kutanga("Digite o nome: ").',
+          `Também pode escrever: nome = ${tok.value}("Digite o nome: ").`,
           `Exemplo: ${tok.value}(idade)`,
           current().span
         );

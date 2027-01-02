@@ -33,8 +33,30 @@ export interface LearningProgress {
   lastActivityAt: string;
 }
 
+export type IdeThemeId =
+  | 'kisoneku-dark'
+  | 'one-dark-pro'
+  | 'tokyo-night'
+  | 'dracula'
+  | 'monokai'
+  | 'github-dark'
+  | 'mukanda-oled'
+  | 'luanda-light'
+  | 'github-light'
+  | 'solarized-light';
+
+export interface CustomThemeColors {
+  accent?: string;
+  bgCanvas?: string;
+  bgSurface?: string;
+  bgSurfaceMuted?: string;
+  textPrimary?: string;
+}
+
 export interface IdePreferences {
-  theme: 'kisoneku-dark' | 'mukanda-oled' | 'luanda-light';
+  theme: IdeThemeId;
+  customColors?: CustomThemeColors;
+  compactMode?: boolean;
   platformMode: 'auto' | 'windows' | 'android';
   fontSize: number;
   tabSize: number;
@@ -47,6 +69,8 @@ export interface IdePreferences {
   minimap?: boolean;
   autoOpenConsoleOnRun?: boolean;
   autoOpenProblemsOnError?: boolean;
+  autoCheckUpdates?: boolean;
+  autoUpdate?: boolean;
   sidebarOpen: boolean;
   sidebarWidth: number;
   bottomOpen: boolean;

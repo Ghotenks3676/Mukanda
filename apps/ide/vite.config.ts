@@ -21,6 +21,9 @@ export default defineConfig({
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
             return 'react-vendor';
           }
+          if (id.includes('node_modules/@codemirror/legacy-modes')) {
+            return 'codemirror-modes';
+          }
           if (id.includes('node_modules/@codemirror') || id.includes('node_modules/@lezer')) {
             return 'codemirror-vendor';
           }
